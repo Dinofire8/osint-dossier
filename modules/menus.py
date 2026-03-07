@@ -1,0 +1,343 @@
+"""
+menus.py — all TUI menu and display functions
+"""
+
+import questionary
+from rich.console import Console
+from rich.panel import Panel
+from rich.prompt import Prompt, Confirm
+from rich.rule import Rule
+from rich.table import Table
+
+from modules.config import BASE_DIR, TARGETS_DIR
+from modules.helpers import now, target_dir
+from modules.meta import list_targets, list_target_names, load_meta
+from modules.markdown import write_all_files
+from modules.findings import (
+    add_email, add_domain, add_social,
+    add_breach, add_relationship, add_note
+)
+from modules.tools import run_theharvester, run_mosint
+
+console = Console()
+
+
+def banner():
+    console.print(Panel.fit(
+        "[bold cyan]  ██████╗ ███████╗██╗███╗   ██╗████████╗\n"
+        " ██╔═══██╗██╔════╝██║████╗  ██║╚══██╔══╝\n"
+        " ██║   ██║███████╗██║██╔██╗ ██║   ██║   \n"
+        " ██║   ██║╚════██║██║██║╚██╗██║   ██║   \n"
+        " ╚██████╔╝███████║██║██║ ╚████║   ██║   \n"
+        "  ╚═════╝ ╚══════╝╚═╝╚═╝  ╚═══╝   ╚═╝  \n"
+        "[/bold cyan][dim]        OSINT Dossier — Obsidian Edition[/dim]\n"
+        f"[dim]        Vault: {BASE_DIR}[/dim]",
+        border_style="cyan"
+    ))
+
+
+def show_findings(target_name: str, meta: dict):
+    console.print()
+    console.rule(f"[bold]{meta.get('name', target_name)} — All Findings[/bold]")
+
+    sections = [
+        ("Emails",        meta.get("emails", []),        ["email", "source", "verified"]),
+        ("Domains",       meta.get("domains", []),       ["domain", "type", "source"]),
+        ("Social",        meta.get("social", []),        ["platform", "username", "url"]),
+        ("Breaches",      meta.get("breaches", []),      ["name", "date", "data_types"]),
+        ("Relationships", meta.get("relationships", []), ["target", "type", "notes"]),
+    ]
+
+    for title, items, fields in sections:
+        if items:
+            t = Table(title=title, show_header=True, header_style="bold cyan")
+            for f in fields:
+                t.add_column(f.title())
+            for item in items:
+                t.add_row(*[str(item.get(f, "")) for f in fields])
+            console.print(t)
+            console.print()
+
+    notes = meta.get("notes", [])
+    if notes:
+        console.print("[bold]Notes[/bold]")
+        for n in notes:
+            console.print(f"  [dim]{n['date']}[/dim] — {n['content']}")
+
+
+def menu_main():
+    while True:
+        console.print()
+        console.rule("[bold cyan]Main Menu[/bold cyan]")
+
+        targets = list_targets()
+        target_count = f"({len(targets)} targets)"
+
+        choice = questionary.select(
+            "What would you like to do?",
+            choices=[
+                questionary.Choice("New target", "new"),
+                questionary.Choice(f"Open target  {target_count}", "open"),
+                questionary.Choice("View all relationships", "relationships"),
+                questionary.Choice("Run tools on target", "tools"),
+                questionary.Choice("Summary dashboard", "dashboard"),
+                questionary.Choice("Quit", "quit"),
+            ]
+        ).ask()
+
+        if choice == "new":
+            menu_new_target()
+        elif choice == "open":
+            menu_open_target()
+        elif choice == "relationships":
+            menu_relationships()
+        elif choice == "tools":
+            menu_run_tools()
+        elif choice == "dashboard":
+            menu_dashboard()
+        elif choice == "quit":
+            console.print("\n[cyan]Goodbye. Stay ethical.[/cyan]\n")
+            break
+
+
+def menu_new_target():
+    console.print()
+    console.rule("[bold green]New Target[/bold green]")
+
+    name = Prompt.ask("Target full name (leave blank to go back)")
+    if not name:
+        return
+
+    ttype = questionary.select(
+        "Target type:",
+        choices=["person", "organisation", "domain", "email", "Back"]
+    ).ask()
+    if not ttype or ttype == "Back":
+        return
+
+    summary = Prompt.ask("Brief summary (optional)", default="")
+
+    meta = {
+        "name": name,
+        "type": ttype,
+        "created": now(),
+        "summary": summary,
+        "facts": {},
+        "emails": [],
+        "domains": [],
+        "social": [],
+        "breaches": [],
+        "notes": [],
+        "relationships": [],
+        "tags": [ttype, "osint"],
+    }
+
+    if ttype == "person":
+        if Confirm.ask("Add known details now?", default=True):
+            for field in ["Real name", "Age/DOB", "Location", "Employer", "Phone"]:
+                val = Prompt.ask(f"  {field}", default="")
+                if val:
+                    meta["facts"][field] = val
+
+    write_all_files(name, meta)
+    console.print(f"\n[green]Target '{name}' created at {target_dir(name)}[/green]")
+    console.print(f"[dim]Open in Obsidian: {target_dir(name) / 'index.md'}[/dim]")
+
+    if Confirm.ask("\nAdd findings now?", default=True):
+        menu_target_detail(name, meta)
+
+
+def menu_open_target():
+    targets = list_targets()
+    if not targets:
+        console.print("[yellow]No targets yet. Create one first.[/yellow]")
+        return
+
+    names = list_target_names()
+    choice = questionary.select(
+        "Select target:",
+        choices=names + ["Back"]
+    ).ask()
+
+    if not choice or choice == "Back":
+        return
+
+    # Resolve name back to slug
+    name_map = {load_meta(t).get("name", t): t for t in targets}
+    target_slug = name_map.get(choice, choice)
+
+    meta = load_meta(target_slug)
+    menu_target_detail(target_slug, meta)
+
+
+def menu_target_detail(target_name: str, meta: dict):
+    while True:
+        console.print()
+        console.rule(f"[bold cyan]{meta.get('name', target_name)}[/bold cyan]")
+
+        table = Table(show_header=False, box=None, padding=(0, 2))
+        table.add_column(style="dim")
+        table.add_column(style="cyan")
+        table.add_row("Emails",        str(len(meta.get("emails", []))))
+        table.add_row("Domains",       str(len(meta.get("domains", []))))
+        table.add_row("Social",        str(len(meta.get("social", []))))
+        table.add_row("Breaches",      str(len(meta.get("breaches", []))))
+        table.add_row("Relationships", str(len(meta.get("relationships", []))))
+        console.print(table)
+
+        choice = questionary.select(
+            "What would you like to add/edit?",
+            choices=[
+                questionary.Choice("Add email", "email"),
+                questionary.Choice("Add domain/subdomain", "domain"),
+                questionary.Choice("Add social media profile", "social"),
+                questionary.Choice("Add breach", "breach"),
+                questionary.Choice("Add relationship", "relationship"),
+                questionary.Choice("Add note", "note"),
+                questionary.Choice("Run theHarvester", "harvester"),
+                questionary.Choice("Run mosint on email", "mosint"),
+                questionary.Choice("Show all findings", "show"),
+                questionary.Choice("Back", "back"),
+            ]
+        ).ask()
+
+        if choice == "email":
+            meta = add_email(target_name, meta)
+        elif choice == "domain":
+            meta = add_domain(target_name, meta)
+        elif choice == "social":
+            meta = add_social(target_name, meta)
+        elif choice == "breach":
+            meta = add_breach(target_name, meta)
+        elif choice == "relationship":
+            meta = add_relationship(target_name, meta)
+        elif choice == "note":
+            meta = add_note(target_name, meta)
+        elif choice == "harvester":
+            domain = Prompt.ask("Domain to scan (leave blank to go back)")
+            if domain:
+                meta = run_theharvester(target_name, domain, meta)
+                write_all_files(target_name, meta)
+        elif choice == "mosint":
+            emails = [e["email"] for e in meta.get("emails", [])]
+            if not emails:
+                email = Prompt.ask("Email to scan (leave blank to go back)")
+            else:
+                email = questionary.select(
+                    "Select email:",
+                    choices=emails + ["Back"]
+                ).ask()
+            if email and email != "Back":
+                meta = run_mosint(target_name, email, meta)
+                write_all_files(target_name, meta)
+        elif choice == "show":
+            show_findings(target_name, meta)
+        elif choice == "back":
+            break
+
+
+def menu_relationships():
+    targets = list_targets()
+    if not targets:
+        console.print("[yellow]No targets yet.[/yellow]")
+        return
+
+    console.print()
+    console.rule("[bold cyan]All Relationships[/bold cyan]")
+
+    found_any = False
+    for t in targets:
+        meta = load_meta(t)
+        rels = meta.get("relationships", [])
+        if rels:
+            found_any = True
+            console.print(f"\n[bold]{meta.get('name', t)}[/bold]")
+            for r in rels:
+                console.print(f"  -- [cyan]{r['target']}[/cyan] [dim]({r['type']})[/dim]")
+
+    if not found_any:
+        console.print("[dim]No relationships recorded yet.[/dim]")
+
+
+def menu_dashboard():
+    targets = list_targets()
+    console.print()
+    console.rule("[bold cyan]Dashboard[/bold cyan]")
+
+    if not targets:
+        console.print("[dim]No targets yet.[/dim]")
+        return
+
+    t = Table(show_header=True, header_style="bold cyan")
+    t.add_column("Target")
+    t.add_column("Type")
+    t.add_column("Emails",        justify="right")
+    t.add_column("Domains",       justify="right")
+    t.add_column("Social",        justify="right")
+    t.add_column("Breaches",      justify="right")
+    t.add_column("Relationships", justify="right")
+
+    for target in targets:
+        meta = load_meta(target)
+        t.add_row(
+            meta.get("name", target),
+            meta.get("type", "?"),
+            str(len(meta.get("emails", []))),
+            str(len(meta.get("domains", []))),
+            str(len(meta.get("social", []))),
+            str(len(meta.get("breaches", []))),
+            str(len(meta.get("relationships", []))),
+        )
+
+    console.print(t)
+    console.print(f"\n[dim]Vault location: {BASE_DIR}[/dim]")
+
+
+def menu_run_tools():
+    targets = list_targets()
+    if not targets:
+        console.print("[yellow]No targets yet. Create one first.[/yellow]")
+        return
+
+    names = list_target_names()
+    choice = questionary.select(
+        "Select target:",
+        choices=names + ["Back"]
+    ).ask()
+
+    if not choice or choice == "Back":
+        return
+
+    name_map = {load_meta(t).get("name", t): t for t in targets}
+    target_slug = name_map.get(choice, choice)
+    meta = load_meta(target_slug)
+
+    tool = questionary.select(
+        "Select tool:",
+        choices=[
+            "theHarvester — domain recon",
+            "mosint — email OSINT",
+            "Back"
+        ]
+    ).ask()
+
+    if not tool or tool == "Back":
+        return
+
+    if "theHarvester" in tool:
+        domain = Prompt.ask("Domain to scan (leave blank to go back)")
+        if domain:
+            meta = run_theharvester(target_slug, domain, meta)
+            write_all_files(target_slug, meta)
+    elif "mosint" in tool:
+        emails = [e["email"] for e in meta.get("emails", [])]
+        if not emails:
+            email = Prompt.ask("Email to scan (leave blank to go back)")
+        else:
+            email = questionary.select(
+                "Select email:",
+                choices=emails + ["Back"]
+            ).ask()
+        if email and email != "Back":
+            meta = run_mosint(target_slug, email, meta)
+            write_all_files(target_slug, meta)

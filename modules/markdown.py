@@ -1,0 +1,256 @@
+"""
+markdown.py — builds all Obsidian markdown files for a target
+"""
+
+from modules.helpers import slug, now, wikilink, header, target_dir
+from modules.config import INDEX_FILE
+from modules.meta import list_targets, load_meta
+
+
+def build_index_md(target_name: str, meta: dict) -> str:
+    s = slug(target_name)
+    lines = [
+        header(target_name, meta),
+        f"> OSINT Dossier — {meta.get('type', 'person').title()}",
+        f"> Created: {meta.get('created', now())}",
+        "",
+        "## Linked Notes",
+        "",
+        f"- [[{s}/emails|Emails]]",
+        f"- [[{s}/domains|Domains]]",
+        f"- [[{s}/social|Social Media]]",
+        f"- [[{s}/breaches|Breaches]]",
+        f"- [[{s}/notes|Notes]]",
+        f"- [[{s}/relationships|Relationships]]",
+        "",
+        "## Summary",
+        "",
+        meta.get("summary", "_No summary yet. Add one via the tool._"),
+        "",
+        "## Key Facts",
+        "",
+    ]
+
+    facts = meta.get("facts", {})
+    if facts:
+        for k, v in facts.items():
+            lines.append(f"- **{k}**: {v}")
+    else:
+        lines.append("_No facts recorded yet._")
+
+    lines += ["", "## Relationships", ""]
+    rels = meta.get("relationships", [])
+    if rels:
+        for r in rels:
+            lines.append(f"- {wikilink(r['target'])} — _{r['type']}_")
+    else:
+        lines.append("_No relationships mapped yet._")
+
+    lines += ["", "---", f"_Last updated: {now()}_"]
+    return "\n".join(lines)
+
+
+def build_emails_md(target_name: str, meta: dict) -> str:
+    lines = [
+        header(f"{target_name} — Emails", meta),
+        f"**Target:** {wikilink(target_name)}",
+        "",
+        "## Email Addresses",
+        "",
+        "| Email | Source | Verified | Notes |",
+        "|-------|--------|----------|-------|",
+    ]
+    for e in meta.get("emails", []):
+        verified = "yes" if e.get("verified") else "unconfirmed"
+        lines.append(
+            f"| `{e['email']}` | {e.get('source', '?')} | {verified} | {e.get('notes', '')} |"
+        )
+    lines += [
+        "",
+        "## Related",
+        f"- {wikilink(target_name)}",
+        f"- [[{slug(target_name)}/breaches|Breaches]]",
+    ]
+    return "\n".join(lines)
+
+
+def build_domains_md(target_name: str, meta: dict) -> str:
+    lines = [
+        header(f"{target_name} — Domains", meta),
+        f"**Target:** {wikilink(target_name)}",
+        "",
+        "## Domains & Subdomains",
+        "",
+        "| Domain | Type | Source | Notes |",
+        "|--------|------|--------|-------|",
+    ]
+    for d in meta.get("domains", []):
+        lines.append(
+            f"| `{d['domain']}` | {d.get('type', 'domain')} | {d.get('source', '?')} | {d.get('notes', '')} |"
+        )
+    lines += [
+        "",
+        "## Related",
+        f"- {wikilink(target_name)}",
+        f"- [[{slug(target_name)}/emails|Emails]]",
+    ]
+    return "\n".join(lines)
+
+
+def build_social_md(target_name: str, meta: dict) -> str:
+    lines = [
+        header(f"{target_name} — Social Media", meta),
+        f"**Target:** {wikilink(target_name)}",
+        "",
+        "## Social Media Profiles",
+        "",
+        "| Platform | Username | URL | Notes |",
+        "|----------|----------|-----|-------|",
+    ]
+    for s in meta.get("social", []):
+        url = s.get("url", "")
+        url_md = f"[link]({url})" if url else ""
+        lines.append(
+            f"| {s['platform']} | `{s.get('username', '')}` | {url_md} | {s.get('notes', '')} |"
+        )
+    lines += [
+        "",
+        "## Related",
+        f"- {wikilink(target_name)}",
+    ]
+    return "\n".join(lines)
+
+
+def build_breaches_md(target_name: str, meta: dict) -> str:
+    lines = [
+        header(f"{target_name} — Breaches", meta),
+        f"**Target:** {wikilink(target_name)}",
+        "",
+        "## Data Breaches",
+        "",
+        "| Breach | Date | Data Types | Source |",
+        "|--------|------|------------|--------|",
+    ]
+    for b in meta.get("breaches", []):
+        lines.append(
+            f"| **{b['name']}** | {b.get('date', '?')} | {b.get('data_types', '?')} | {b.get('source', 'manual')} |"
+        )
+    lines += [
+        "",
+        "## Related",
+        f"- {wikilink(target_name)}",
+        f"- [[{slug(target_name)}/emails|Emails]]",
+        "",
+        "> Breach data sourced from HIBP, Dehashed, and public breach notifications.",
+    ]
+    return "\n".join(lines)
+
+
+def build_notes_md(target_name: str, meta: dict) -> str:
+    lines = [
+        header(f"{target_name} — Notes", meta),
+        f"**Target:** {wikilink(target_name)}",
+        "",
+        "## Investigation Notes",
+        "",
+    ]
+    for n in meta.get("notes", []):
+        lines.append(f"### {n['date']}")
+        lines.append(f"{n['content']}")
+        lines.append("")
+    lines += ["---", f"_Last updated: {now()}_"]
+    return "\n".join(lines)
+
+
+def build_relationships_md(target_name: str, meta: dict) -> str:
+    lines = [
+        header(f"{target_name} — Relationships", meta),
+        f"**Target:** {wikilink(target_name)}",
+        "",
+        "## Relationship Map",
+        "",
+        "| Person | Relationship | Notes |",
+        "|--------|-------------|-------|",
+    ]
+    for r in meta.get("relationships", []):
+        lines.append(
+            f"| {wikilink(r['target'])} | _{r['type']}_ | {r.get('notes', '')} |"
+        )
+    lines += [
+        "",
+        "## Back-links",
+        f"- {wikilink(target_name)}",
+        "",
+        "> Tip: Open Obsidian Graph View to visualise these connections.",
+    ]
+    return "\n".join(lines)
+
+
+def write_all_files(target_name: str, meta: dict):
+    """Write all markdown files and metadata for a target."""
+    d = target_dir(target_name)
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "raw").mkdir(exist_ok=True)
+
+    files = {
+        "index.md":         build_index_md(target_name, meta),
+        "emails.md":        build_emails_md(target_name, meta),
+        "domains.md":       build_domains_md(target_name, meta),
+        "social.md":        build_social_md(target_name, meta),
+        "breaches.md":      build_breaches_md(target_name, meta),
+        "notes.md":         build_notes_md(target_name, meta),
+        "relationships.md": build_relationships_md(target_name, meta),
+    }
+
+    for filename, content in files.items():
+        (d / filename).write_text(content)
+
+    from modules.meta import save_meta
+    save_meta(target_name, meta)
+    rebuild_global_index()
+
+
+def rebuild_global_index():
+    """Rebuild the master INDEX.md across all targets."""
+    targets = list_targets()
+    lines = [
+        "# OSINT Dossier — Master Index",
+        "",
+        f"> Last updated: {now()}",
+        "",
+        "## Targets",
+        "",
+        "| Target | Type | Created | Notes |",
+        "|--------|------|---------|-------|",
+    ]
+    for t in targets:
+        meta = load_meta(t)
+        ttype = meta.get("type", "person")
+        created = meta.get("created", "?")
+        summary = meta.get("summary", "")[:60]
+        lines.append(f"| {wikilink(t + '/index')} | {ttype} | {created} | {summary} |")
+
+    lines += ["", "## All Entities", ""]
+
+    all_emails = set()
+    all_domains = set()
+    for t in targets:
+        meta = load_meta(t)
+        for e in meta.get("emails", []):
+            all_emails.add(e["email"])
+        for d in meta.get("domains", []):
+            all_domains.add(d["domain"])
+
+    if all_emails:
+        lines.append("### All Emails")
+        for e in sorted(all_emails):
+            lines.append(f"- `{e}`")
+        lines.append("")
+
+    if all_domains:
+        lines.append("### All Domains")
+        for d in sorted(all_domains):
+            lines.append(f"- `{d}`")
+        lines.append("")
+
+    INDEX_FILE.write_text("\n".join(lines))
