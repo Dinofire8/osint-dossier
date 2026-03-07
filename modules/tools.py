@@ -77,34 +77,100 @@ def run_theharvester(target_name: str, domain: str, meta: dict) -> dict:
 
 
 def run_mosint(target_name: str, email: str, meta: dict) -> dict:
-    """Run mosint against an email address and parse results into meta."""
+    """Run mosint against an email address and parse all results into meta."""
     console.print(f"\n[cyan]Running mosint on {email}...[/cyan]")
     raw_dir = target_dir(target_name) / "raw"
     raw_dir.mkdir(parents=True, exist_ok=True)
     out_file = raw_dir / f"mosint-{slug(email)}.json"
 
-    cmd = ["mosint", email, "-o", str(out_file), "-s"]
+    # Run without -s so we capture stdout too, then save manually
+    cmd = ["mosint", email, "-o", str(out_file)]
     console.print(f"[dim]$ {' '.join(cmd)}[/dim]\n")
 
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
 
+        # Always save raw stdout
+        if result.stdout:
+            (raw_dir / f"mosint-{slug(email)}.txt").write_text(result.stdout)
+
         if out_file.exists():
             try:
                 data = json.loads(out_file.read_text())
-                for breach in data.get("breaches", []):
-                    meta.setdefault("breaches", []).append({
-                        "name": breach.get("Name", str(breach)) if isinstance(breach, dict) else str(breach),
-                        "date": breach.get("BreachDate", "?") if isinstance(breach, dict) else "?",
-                        "data_types": ", ".join(breach.get("DataClasses", [])) if isinstance(breach, dict) else "?",
-                        "source": "mosint"
+                added = []
+
+                # Breaches
+                for breach in data.get("breaches", []) or []:
+                    name = breach.get("Name", str(breach)) if isinstance(breach, dict) else str(breach)
+                    existing = {b["name"] for b in meta.get("breaches", [])}
+                    if name not in existing:
+                        meta.setdefault("breaches", []).append({
+                            "name": name,
+                            "date": breach.get("BreachDate", "?") if isinstance(breach, dict) else "?",
+                            "data_types": ", ".join(breach.get("DataClasses", [])) if isinstance(breach, dict) else "?",
+                            "source": "mosint"
+                        })
+                        added.append(f"breach: {name}")
+
+                # Related emails
+                for related in data.get("related_emails", []) or []:
+                    related_email = related if isinstance(related, str) else related.get("email", "")
+                    if related_email:
+                        existing = {e["email"] for e in meta.get("emails", [])}
+                        if related_email not in existing:
+                            meta.setdefault("emails", []).append({
+                                "email": related_email,
+                                "source": "mosint (related)",
+                                "verified": False,
+                                "notes": f"Related to {email}",
+                                "added": now()
+                            })
+                            added.append(f"related email: {related_email}")
+
+                # Social accounts
+                socials = data.get("social_media", {}) or {}
+                for platform, exists in socials.items():
+                    if exists:
+                        existing_platforms = {s["platform"].lower() for s in meta.get("social", [])}
+                        if platform.lower() not in existing_platforms:
+                            meta.setdefault("social", []).append({
+                                "platform": platform,
+                                "username": email.split("@")[0],
+                                "url": "",
+                                "notes": "Found via mosint",
+                                "added": now()
+                            })
+                            added.append(f"social: {platform}")
+
+                # DNS / IP info — save as a note
+                dns_info = []
+                if data.get("ip"):
+                    dns_info.append(f"IP: {data['ip']}")
+                if data.get("dns"):
+                    for record_type, records in (data["dns"] or {}).items():
+                        if records:
+                            dns_info.append(f"{record_type}: {', '.join(str(r) for r in records)}")
+
+                if dns_info:
+                    meta.setdefault("notes", []).append({
+                        "date": now(),
+                        "content": f"mosint DNS/IP for {email}: " + " | ".join(dns_info)
                     })
-                console.print("[green]mosint complete — results saved[/green]")
+                    added.append("DNS/IP info")
+
+                if added:
+                    console.print(f"[green]mosint complete — added: {', '.join(added)}[/green]")
+                else:
+                    console.print("[green]mosint complete — no new findings to add[/green]")
+                console.print(f"[dim]Raw output saved to {out_file}[/dim]")
+
             except json.JSONDecodeError as e:
-                console.print(f"[yellow]Could not parse mosint JSON output: {e}[/yellow]")
+                console.print(f"[yellow]Could not parse mosint JSON: {e}[/yellow]")
+                console.print(f"[dim]Raw text output saved to {raw_dir}/mosint-{slug(email)}.txt[/dim]")
         else:
-            console.print(result.stdout)
-            console.print("[green]mosint complete[/green]")
+            console.print("[yellow]No JSON output file found — check raw text output[/yellow]")
+            if result.stdout:
+                console.print(result.stdout)
 
     except FileNotFoundError:
         console.print("[red]mosint not found. Is it installed and in PATH?[/red]")
