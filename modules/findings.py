@@ -115,17 +115,76 @@ def add_relationship(target_name: str, meta: dict) -> dict:
     all_names = list_target_names()
     slug_map = name_to_slug_map()
 
-    choices = all_names + ["Enter manually", "Back"]
-    selection = questionary.select("Link to target or enter manually:", choices=choices).ask()
+    choices = all_names + ["Add new person", "Back"]
+    selection = questionary.select("Link to existing target or add new person:", choices=choices).ask()
 
     if not selection or selection == "Back":
         return meta
 
-    if selection == "Enter manually":
-        linked_name = Prompt.ask("Person/entity name (leave blank to go back)")
+    if selection == "Add new person":
+        # Collect full details for the new person — same flow as creating a target
+        linked_name = Prompt.ask("Full name (leave blank to go back)")
         if not linked_name:
             return meta
-        linked_slug = None
+
+        new_meta = {
+            "name": linked_name,
+            "type": "person",
+            "created": now(),
+            "summary": "",
+            "facts": {},
+            "emails": [],
+            "domains": [],
+            "social": [],
+            "breaches": [],
+            "notes": [],
+            "relationships": [],
+            "tags": ["person", "osint"],
+        }
+
+        console.print(f"[dim]Enter what you know about {linked_name}:[/dim]")
+
+        # DOB / Age
+        dob = Prompt.ask("  Date of birth (YYYY-MM-DD, leave blank to skip)", default="")
+        if dob:
+            new_meta["facts"]["DOB"] = dob
+            try:
+                import datetime
+                birth = datetime.date.fromisoformat(dob)
+                today = datetime.date.today()
+                age = today.year - birth.year - ((today.month, today.day) < (birth.month, birth.day))
+                new_meta["facts"]["Age"] = str(age)
+                console.print(f"  [dim]Age calculated: {age}[/dim]")
+            except ValueError:
+                console.print("  [yellow]Could not parse DOB[/yellow]")
+                age_val = Prompt.ask("  Age", default="")
+                if age_val:
+                    new_meta["facts"]["Age"] = age_val
+        else:
+            age_val = Prompt.ask("  Age (leave blank to skip)", default="")
+            if age_val:
+                new_meta["facts"]["Age"] = age_val
+
+        for field in ["Location", "Employer", "Phone"]:
+            val = Prompt.ask(f"  {field}", default="")
+            if val:
+                new_meta["facts"][field] = val
+
+        email_val = Prompt.ask("  Email (leave blank to skip)", default="")
+        if email_val:
+            new_meta["emails"].append({
+                "email": email_val,
+                "source": "manual",
+                "verified": False,
+                "notes": f"Added via relationship with {meta.get('name', target_name)}",
+                "added": now()
+            })
+
+        # Create the new target
+        write_all_files(linked_name, new_meta)
+        console.print(f"[green]New target '{linked_name}' created[/green]")
+        linked_slug = slug_map.get(linked_name)
+
     else:
         linked_name = selection
         linked_slug = slug_map.get(selection)
@@ -146,14 +205,15 @@ def add_relationship(target_name: str, meta: dict) -> dict:
         "added": now()
     })
 
-    # Write back-link to the linked target if it exists
-    if linked_slug and linked_slug in all_targets:
+    # Write back-link to the linked target
+    linked_slug = name_to_slug_map().get(linked_name)
+    if linked_slug and linked_slug in list_targets():
         current_name = meta.get("name", target_name)
         other_meta = load_meta(linked_slug)
         other_meta.setdefault("relationships", []).append({
             "target": current_name,
             "type": rel_type,
-            "notes": f"Auto-linked from {current_name}",
+            "notes": f"Auto-linked from {current_name}. {notes}".strip(". "),
             "added": now()
         })
         write_all_files(linked_slug, other_meta)
