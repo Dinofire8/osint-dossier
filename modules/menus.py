@@ -134,7 +134,28 @@ def menu_new_target():
 
     if ttype == "person":
         if Confirm.ask("Add known details now?", default=True):
-            for field in ["Real name", "Age/DOB", "Location", "Employer", "Phone"]:
+            # DOB first — auto-calculate age if provided
+            dob = Prompt.ask("  Date of birth (YYYY-MM-DD, leave blank to skip)", default="")
+            if dob:
+                meta["facts"]["DOB"] = dob
+                try:
+                    import datetime
+                    birth = datetime.date.fromisoformat(dob)
+                    today = datetime.date.today()
+                    age = today.year - birth.year - ((today.month, today.day) < (birth.month, birth.day))
+                    meta["facts"]["Age"] = str(age)
+                    console.print(f"  [dim]Age calculated: {age}[/dim]")
+                except ValueError:
+                    console.print("  [yellow]Could not parse DOB — enter age manually[/yellow]")
+                    age_val = Prompt.ask("  Age", default="")
+                    if age_val:
+                        meta["facts"]["Age"] = age_val
+            else:
+                age_val = Prompt.ask("  Age (leave blank to skip)", default="")
+                if age_val:
+                    meta["facts"]["Age"] = age_val
+
+            for field in ["Real name", "Location", "Employer", "Phone"]:
                 val = Prompt.ask(f"  {field}", default="")
                 if val:
                     meta["facts"][field] = val
