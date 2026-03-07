@@ -11,7 +11,7 @@ pip install rich questionary --break-system-packages
 ### mosint (email OSINT)
 
 ```bash
-go install github.com/alpkeskin/mosint/v3/cmd/mosint@latest
+go install -v  github.com/alpkeskin/mosint/v3/cmd/mosint@latest
 ```
 
 Add to PATH if not already:
