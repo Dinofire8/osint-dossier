@@ -158,15 +158,62 @@ def run_mosint(target_name: str, email: str, meta: dict) -> dict:
                     })
                     added.append("DNS/IP info")
 
+                # Save human-readable markdown version of raw output
+                md_lines = [
+                    f"# mosint — {email}",
+                    f"> Run date: {now()}",
+                    "",
+                ]
+
+                if data.get("ip"):
+                    md_lines += ["## IP / Location", ""]
+                    md_lines.append(f"- IP: `{data.get('ip')}`")
+                    if data.get("city"):
+                        md_lines.append(f"- Location: {data.get('city')}, {data.get('country')}")
+                    if data.get("org"):
+                        md_lines.append(f"- Organisation: {data.get('org')}")
+                    md_lines.append("")
+
+                if data.get("dns"):
+                    md_lines += ["## DNS Records", ""]
+                    for record_type, records in (data["dns"] or {}).items():
+                        if records:
+                            for r in records:
+                                md_lines.append(f"- {record_type}: `{r}`")
+                    md_lines.append("")
+
+                socials = data.get("social_media", {}) or {}
+                if any(socials.values()):
+                    md_lines += ["## Social Media", ""]
+                    for platform, exists in socials.items():
+                        status = "exists" if exists else "not found"
+                        md_lines.append(f"- {platform}: {status}")
+                    md_lines.append("")
+
+                if data.get("breaches"):
+                    md_lines += ["## Breaches", ""]
+                    for b in data["breaches"]:
+                        name = b.get("Name", str(b)) if isinstance(b, dict) else str(b)
+                        md_lines.append(f"- {name}")
+                    md_lines.append("")
+
+                if data.get("related_emails"):
+                    md_lines += ["## Related Emails", ""]
+                    for r in data["related_emails"]:
+                        md_lines.append(f"- `{r}`")
+                    md_lines.append("")
+
+                md_path = raw_dir / f"mosint-{slug(email)}.md"
+                md_path.write_text("\n".join(md_lines))
+                console.print(f"[dim]Markdown report saved to {md_path}[/dim]")
+
                 if added:
                     console.print(f"[green]mosint complete — added: {', '.join(added)}[/green]")
                 else:
                     console.print("[green]mosint complete — no new findings to add[/green]")
-                console.print(f"[dim]Raw output saved to {out_file}[/dim]")
 
             except json.JSONDecodeError as e:
                 console.print(f"[yellow]Could not parse mosint JSON: {e}[/yellow]")
-                console.print(f"[dim]Raw text output saved to {raw_dir}/mosint-{slug(email)}.txt[/dim]")
         else:
             console.print("[yellow]No JSON output file found — check raw text output[/yellow]")
             if result.stdout:
