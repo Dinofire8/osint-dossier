@@ -108,10 +108,86 @@ def add_breach(target_name: str, meta: dict) -> dict:
     return meta
 
 
+def collect_person_details(person_name: str, existing_meta: dict, context_name: str) -> dict:
+    """Collect or update person details — used for both new and existing targets."""
+    console.print(f"\n[dim]--- Enter what you know about {person_name} ---[/dim]\n")
+
+    # DOB / Age
+    current_dob = existing_meta.get("facts", {}).get("DOB", "")
+    dob = Prompt.ask(f"  Date of birth (YYYY-MM-DD)", default=current_dob)
+    if dob:
+        existing_meta["facts"]["DOB"] = dob
+        try:
+            import datetime
+            birth = datetime.date.fromisoformat(dob)
+            today = datetime.date.today()
+            age = today.year - birth.year - ((today.month, today.day) < (birth.month, birth.day))
+            existing_meta["facts"]["Age"] = str(age)
+            console.print(f"  [dim]Age calculated: {age}[/dim]")
+        except ValueError:
+            console.print("  [yellow]Could not parse DOB[/yellow]")
+            age_val = Prompt.ask("  Age", default=existing_meta.get("facts", {}).get("Age", ""))
+            if age_val:
+                existing_meta["facts"]["Age"] = age_val
+    else:
+        age_val = Prompt.ask("  Age (leave blank to skip)", default=existing_meta.get("facts", {}).get("Age", ""))
+        if age_val:
+            existing_meta["facts"]["Age"] = age_val
+
+    # Core facts
+    for field in ["Location", "Employer", "Phone"]:
+        current = existing_meta.get("facts", {}).get(field, "")
+        val = Prompt.ask(f"  {field}", default=current)
+        if val:
+            existing_meta["facts"][field] = val
+
+    # Email
+    email_val = Prompt.ask("  Email (leave blank to skip)", default="")
+    if email_val:
+        existing_emails = {e["email"] for e in existing_meta.get("emails", [])}
+        if email_val not in existing_emails:
+            existing_meta.setdefault("emails", []).append({
+                "email": email_val,
+                "source": "manual",
+                "verified": False,
+                "notes": f"Added via relationship with {context_name}",
+                "added": now()
+            })
+
+    # Social media
+    if Confirm.ask("  Add social media profiles?", default=False):
+        while True:
+            platform = questionary.select(
+                "  Platform:",
+                choices=SOCIAL_PLATFORMS + ["Done"]
+            ).ask()
+            if not platform or platform == "Done":
+                break
+            username = Prompt.ask("  Username", default="")
+            url = Prompt.ask("  URL (optional)", default="")
+            if username:
+                existing_meta.setdefault("social", []).append({
+                    "platform": platform,
+                    "username": username,
+                    "url": url,
+                    "notes": "",
+                    "added": now()
+                })
+
+    # Notes
+    note_val = Prompt.ask("  Investigation notes (optional)", default="")
+    if note_val:
+        existing_meta.setdefault("notes", []).append({
+            "date": now(),
+            "content": note_val
+        })
+
+    return existing_meta
+
+
 def add_relationship(target_name: str, meta: dict) -> dict:
     console.print()
 
-    all_targets = list_targets()
     all_names = list_target_names()
 
     choices = all_names + ["Add new person", "Back"]
@@ -140,81 +216,24 @@ def add_relationship(target_name: str, meta: dict) -> dict:
             "tags": ["person", "osint"],
         }
 
-        console.print(f"\n[dim]--- Enter what you know about {linked_name} ---[/dim]\n")
-
-        # DOB / Age
-        dob = Prompt.ask("  Date of birth (YYYY-MM-DD, leave blank to skip)", default="")
-        if dob:
-            new_meta["facts"]["DOB"] = dob
-            try:
-                import datetime
-                birth = datetime.date.fromisoformat(dob)
-                today = datetime.date.today()
-                age = today.year - birth.year - ((today.month, today.day) < (birth.month, birth.day))
-                new_meta["facts"]["Age"] = str(age)
-                console.print(f"  [dim]Age calculated: {age}[/dim]")
-            except ValueError:
-                console.print("  [yellow]Could not parse DOB[/yellow]")
-                age_val = Prompt.ask("  Age", default="")
-                if age_val:
-                    new_meta["facts"]["Age"] = age_val
-        else:
-            age_val = Prompt.ask("  Age (leave blank to skip)", default="")
-            if age_val:
-                new_meta["facts"]["Age"] = age_val
-
-        # Core facts
-        for field in ["Location", "Employer", "Phone"]:
-            val = Prompt.ask(f"  {field} (leave blank to skip)", default="")
-            if val:
-                new_meta["facts"][field] = val
-
-        # Email
-        email_val = Prompt.ask("  Email (leave blank to skip)", default="")
-        if email_val:
-            new_meta["emails"].append({
-                "email": email_val,
-                "source": "manual",
-                "verified": False,
-                "notes": f"Added via relationship with {meta.get('name', target_name)}",
-                "added": now()
-            })
-
-        # Social media
-        if Confirm.ask("  Add social media profiles?", default=False):
-            while True:
-                platform = questionary.select(
-                    "  Platform:",
-                    choices=SOCIAL_PLATFORMS + ["Done"]
-                ).ask()
-                if not platform or platform == "Done":
-                    break
-                username = Prompt.ask("  Username", default="")
-                url = Prompt.ask("  URL (optional)", default="")
-                if username:
-                    new_meta["social"].append({
-                        "platform": platform,
-                        "username": username,
-                        "url": url,
-                        "notes": "",
-                        "added": now()
-                    })
-
-        # Notes
-        note_val = Prompt.ask("  Investigation notes (optional)", default="")
-        if note_val:
-            new_meta["notes"].append({
-                "date": now(),
-                "content": note_val
-            })
-
-        # Create the new target
+        new_meta = collect_person_details(linked_name, new_meta, meta.get("name", target_name))
         write_all_files(linked_name, new_meta)
         console.print(f"\n[green]Target '{linked_name}' created[/green]")
         linked_name_final = linked_name
 
     else:
+        # Existing target — load their profile and let user update it
         linked_name_final = selection
+        slug_map = name_to_slug_map()
+        linked_slug = slug_map.get(linked_name_final)
+        if linked_slug:
+            existing_meta = load_meta(linked_slug)
+            console.print(f"[dim]Updating profile for {linked_name_final}...[/dim]")
+            existing_meta = collect_person_details(
+                linked_name_final, existing_meta, meta.get("name", target_name)
+            )
+            write_all_files(linked_name_final, existing_meta)
+            console.print(f"[green]Profile updated for {linked_name_final}[/green]")
 
     # Relationship details
     rel_type = questionary.select(
