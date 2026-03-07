@@ -5,6 +5,7 @@ tools.py — external tool runners (theHarvester, mosint)
 import json
 import re
 import subprocess
+from pathlib import Path
 from rich.console import Console
 
 from modules.helpers import slug, now, target_dir
@@ -19,11 +20,19 @@ def run_theharvester(target_name: str, domain: str, meta: dict) -> dict:
     raw_dir.mkdir(parents=True, exist_ok=True)
     out_file = raw_dir / f"harvester-{slug(domain)}"
 
-    cmd = ["theHarvester", "-d", domain, "-b", "all", "-f", str(out_file)]
+    harvester_dir = Path.home() / "tools" / "theHarvester"
+    if not harvester_dir.exists():
+        console.print("[red]theHarvester not found at ~/tools/theHarvester[/red]")
+        console.print("[dim]See INSTALL.md for setup instructions[/dim]")
+        return meta
+
+    cmd = ["uv", "run", "theHarvester", "-d", domain, "-b", "all", "-f", str(out_file)]
     console.print(f"[dim]$ {' '.join(cmd)}[/dim]\n")
 
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+        result = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=120, cwd=str(harvester_dir)
+        )
         output = result.stdout
 
         emails_found = re.findall(

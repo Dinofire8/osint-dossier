@@ -2,58 +2,154 @@
 
 ## Python Dependencies
 
+### Arch / Omarchy
 ```bash
 pip install rich questionary --break-system-packages
 ```
+
+### Debian / Ubuntu
+```bash
+pip install rich questionary
+```
+
+### macOS
+```bash
+pip3 install rich questionary
+```
+
+---
 
 ## External Tools
 
 ### mosint (email OSINT)
 
+mosint is a Go binary. Install Go first if you don't have it.
+
+#### Arch / Omarchy
 ```bash
-go install -v  github.com/alpkeskin/mosint/v3/cmd/mosint@latest
+sudo pacman -S go
 ```
 
-Add to PATH if not already:
+#### Debian / Ubuntu
+```bash
+sudo apt install golang-go
+```
+
+#### macOS
+```bash
+brew install go
+```
+
+#### Install mosint (all platforms)
+```bash
+go install -v github.com/alpkeskin/mosint/v3/cmd/mosint@latest
+```
+
+Add Go binaries to PATH:
 
 ```bash
+# zsh
 echo 'export PATH=$PATH:$(go env GOPATH)/bin' >> ~/.zshrc
 source ~/.zshrc
+
+# bash
+echo 'export PATH=$PATH:$(go env GOPATH)/bin' >> ~/.bashrc
+source ~/.bashrc
 ```
 
-Config file required:
-
+Set up config file:
 ```bash
 curl -o ~/.mosint.yaml https://raw.githubusercontent.com/alpkeskin/mosint/master/example-config.yaml
 ```
 
+Verify:
+```bash
+mosint --version
+```
+
+---
+
 ### theHarvester (domain/email recon)
 
-On Arch / Omarchy:
+theHarvester uses `uv` for dependency management. Clone it somewhere outside
+the osint-dossier directory — recommended: `~/tools/theHarvester`
 
+#### Install uv (all platforms)
 ```bash
-pipx install theHarvester
+curl -LsSf https://astral.sh/uv/install.sh | sh
+source ~/.zshrc  # or ~/.bashrc
 ```
 
-Or via git:
-
+#### Arch / Omarchy
 ```bash
-git clone https://github.com/laramies/theHarvester.git
+mkdir -p ~/tools
+cd ~/tools
+git clone https://github.com/laramies/theHarvester
 cd theHarvester
-pip install -r requirements/base.txt --break-system-packages
+uv sync
 ```
+
+#### Debian / Ubuntu
+```bash
+sudo apt install git
+mkdir -p ~/tools
+cd ~/tools
+git clone https://github.com/laramies/theHarvester
+cd theHarvester
+uv sync
+```
+
+#### macOS
+```bash
+brew install git
+mkdir -p ~/tools
+cd ~/tools
+git clone https://github.com/laramies/theHarvester
+cd theHarvester
+uv sync
+```
+
+#### Verify
+```bash
+cd ~/tools/theHarvester
+uv run theHarvester -h
+```
+
+> Note: theHarvester must be run as `uv run theHarvester` from its directory.
+> osint-dossier handles this automatically via tools.py.
+
+---
 
 ### sherlock (username OSINT) — optional
 
+#### Arch / Omarchy
 ```bash
+sudo pacman -S python-pipx
 pipx install sherlock-project
 ```
 
+#### Debian / Ubuntu
+```bash
+sudo apt install pipx
+pipx install sherlock-project
+```
+
+#### macOS
+```bash
+brew install pipx
+pipx install sherlock-project
+```
+
+---
+
 ### h8mail (breach hunting) — optional
 
+#### All platforms
 ```bash
 pipx install h8mail
 ```
+
+---
 
 ## Verify Everything is Working
 
@@ -61,14 +157,7 @@ pipx install h8mail
 python osint-dossier.py --check
 ```
 
-Or manually:
-
-```bash
-mosint --version
-theHarvester --version
-sherlock --version
-h8mail --version
-```
+---
 
 ## Obsidian Setup
 
@@ -76,6 +165,8 @@ h8mail --version
 2. Open Obsidian → File → Open Vault
 3. Select `~/osint-dossier`
 4. Enable Graph View from the left sidebar
+
+---
 
 ## Quick Start
 
