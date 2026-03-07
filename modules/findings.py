@@ -222,18 +222,8 @@ def add_relationship(target_name: str, meta: dict) -> dict:
         linked_name_final = linked_name
 
     else:
-        # Existing target — load their profile and let user update it
+        # Existing target — just link, no profile editing
         linked_name_final = selection
-        slug_map = name_to_slug_map()
-        linked_slug = slug_map.get(linked_name_final)
-        if linked_slug:
-            existing_meta = load_meta(linked_slug)
-            console.print(f"[dim]Updating profile for {linked_name_final}...[/dim]")
-            existing_meta = collect_person_details(
-                linked_name_final, existing_meta, meta.get("name", target_name)
-            )
-            write_all_files(linked_name_final, existing_meta)
-            console.print(f"[green]Profile updated for {linked_name_final}[/green]")
 
     # Relationship details
     rel_type = questionary.select(
