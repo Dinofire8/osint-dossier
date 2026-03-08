@@ -42,7 +42,9 @@ def build_index_md(target_name: str, meta: dict) -> str:
     rels = meta.get("relationships", [])
     if rels:
         for r in rels:
-            lines.append(f"- {wikilink(r['target'])} — _{r['type']}_")
+            p = r.get("person", {})
+            name = p.get("name", r.get("target", "Unknown"))
+            lines.append(f"- **{name}** — _{r.get('type', '?')}_")
     else:
         lines.append("_No relationships mapped yet._")
 
@@ -167,22 +169,53 @@ def build_relationships_md(target_name: str, meta: dict) -> str:
         header(f"{target_name} — Relationships", meta),
         f"**Target:** {wikilink(target_name)}",
         "",
-        "## Relationship Map",
+        "## Network",
         "",
-        "| Person | Relationship | Notes |",
-        "|--------|-------------|-------|",
+        "> Tip: Open the canvas file or Graph View to visualise connections.",
+        "",
     ]
-    for r in meta.get("relationships", []):
-        lines.append(
-            f"| {wikilink(r['target'])} | _{r['type']}_ | {r.get('notes', '')} |"
-        )
-    lines += [
-        "",
-        "## Back-links",
-        f"- {wikilink(target_name)}",
-        "",
-        "> Tip: Open Obsidian Graph View to visualise these connections.",
-    ]
+
+    rels = meta.get("relationships", [])
+    if not rels:
+        lines.append("_No relationships mapped yet._")
+    else:
+        for r in rels:
+            p = r.get("person", {})
+            name = p.get("name", r.get("target", "Unknown"))
+            rel_type = r.get("type", "?")
+
+            lines += [f"### {name} — _{rel_type}_", ""]
+
+            facts = p.get("facts", {})
+            if facts:
+                for k, v in facts.items():
+                    lines.append(f"- **{k}**: {v}")
+                lines.append("")
+
+            emails = p.get("emails", [])
+            if emails:
+                lines.append("**Emails:**")
+                for e in emails:
+                    lines.append(f"- `{e['email']}`")
+                lines.append("")
+
+            social = p.get("social", [])
+            if social:
+                lines.append("**Social:**")
+                for s in social:
+                    url_part = f" — [{s['url']}]({s['url']})" if s.get("url") else ""
+                    lines.append(f"- {s['platform']}: @{s.get('username', '')}{url_part}")
+                lines.append("")
+
+            if p.get("notes"):
+                lines.append(f"**Notes:** {p['notes']}")
+                lines.append("")
+
+            lines.append(f"_Added: {r.get('added', '?')}_")
+            lines.append("")
+            lines.append("---")
+            lines.append("")
+
     return "\n".join(lines)
 
 

@@ -189,43 +189,17 @@ def add_relationship(target_name: str, meta: dict) -> dict:
     console.print()
 
     all_names = list_target_names()
+    # Exclude current target from list
+    current_name = meta.get("name", target_name)
+    other_names = [n for n in all_names if n != current_name]
 
-    choices = all_names + ["Add new person", "Back"]
-    selection = questionary.select("Link to existing target or add new person:", choices=choices).ask()
+    choices = other_names + ["Add new person", "Back"]
+    selection = questionary.select("Link to existing person or add new:", choices=choices).ask()
 
     if not selection or selection == "Back":
         return meta
 
-    if selection == "Add new person":
-        linked_name = Prompt.ask("Full name (leave blank to go back)")
-        if not linked_name:
-            return meta
-
-        new_meta = {
-            "name": linked_name,
-            "type": "person",
-            "created": now(),
-            "summary": Prompt.ask("  Brief summary (optional)", default=""),
-            "facts": {},
-            "emails": [],
-            "domains": [],
-            "social": [],
-            "breaches": [],
-            "notes": [],
-            "relationships": [],
-            "tags": ["person", "osint"],
-        }
-
-        new_meta = collect_person_details(linked_name, new_meta, meta.get("name", target_name))
-        write_all_files(linked_name, new_meta)
-        console.print(f"\n[green]Target '{linked_name}' created[/green]")
-        linked_name_final = linked_name
-
-    else:
-        # Existing target — just link, no profile editing
-        linked_name_final = selection
-
-    # Relationship details
+    # ── Relationship type first ──────────────────────────────────────────────
     rel_type = questionary.select(
         "Relationship type:",
         choices=RELATIONSHIP_TYPES + ["Back"]
@@ -233,32 +207,101 @@ def add_relationship(target_name: str, meta: dict) -> dict:
     if not rel_type or rel_type == "Back":
         return meta
 
-    notes = Prompt.ask("Notes about this relationship (optional)", default="")
+    # ── Person details ───────────────────────────────────────────────────────
+    if selection == "Add new person":
+        linked_name = Prompt.ask("Full name (leave blank to go back)")
+        if not linked_name:
+            return meta
 
-    meta.setdefault("relationships", []).append({
-        "target": linked_name_final,
-        "type": rel_type,
-        "notes": notes,
-        "added": now()
-    })
+        person = {
+            "name": linked_name,
+            "relationship": rel_type,
+            "facts": {},
+            "emails": [],
+            "social": [],
+            "notes": "",
+        }
 
-    # Write back-link
-    updated_slug_map = name_to_slug_map()
-    linked_slug = updated_slug_map.get(linked_name_final)
-    if linked_slug and linked_slug in list_targets():
-        current_name = meta.get("name", target_name)
-        other_meta = load_meta(linked_slug)
-        other_meta.setdefault("relationships", []).append({
-            "target": current_name,
+        console.print(f"\n[dim]--- What do you know about {linked_name}? (leave blank to skip) ---[/dim]\n")
+
+        # DOB / Age
+        dob = Prompt.ask("  Date of birth (YYYY-MM-DD)", default="")
+        if dob:
+            person["facts"]["DOB"] = dob
+            try:
+                import datetime
+                birth = datetime.date.fromisoformat(dob)
+                today = datetime.date.today()
+                age = today.year - birth.year - ((today.month, today.day) < (birth.month, birth.day))
+                person["facts"]["Age"] = str(age)
+                console.print(f"  [dim]Age calculated: {age}[/dim]")
+            except ValueError:
+                age_val = Prompt.ask("  Age", default="")
+                if age_val:
+                    person["facts"]["Age"] = age_val
+        else:
+            age_val = Prompt.ask("  Age", default="")
+            if age_val:
+                person["facts"]["Age"] = age_val
+
+        for field in ["Location", "Employer", "Phone"]:
+            val = Prompt.ask(f"  {field}", default="")
+            if val:
+                person["facts"][field] = val
+
+        email_val = Prompt.ask("  Email", default="")
+        if email_val:
+            person["emails"].append({
+                "email": email_val,
+                "source": "manual",
+                "verified": False,
+                "added": now()
+            })
+
+        if Confirm.ask("  Add social media?", default=False):
+            while True:
+                platform = questionary.select(
+                    "  Platform:",
+                    choices=SOCIAL_PLATFORMS + ["Done"]
+                ).ask()
+                if not platform or platform == "Done":
+                    break
+                username = Prompt.ask("  Username", default="")
+                url = Prompt.ask("  URL (optional)", default="")
+                if username:
+                    person["social"].append({
+                        "platform": platform,
+                        "username": username,
+                        "url": url,
+                        "added": now()
+                    })
+
+        person["notes"] = Prompt.ask("  Notes about this person", default="")
+
+        meta.setdefault("relationships", []).append({
             "type": rel_type,
-            "notes": f"Auto-linked from {current_name}. {notes}".strip(". "),
+            "person": person,
             "added": now()
         })
-        write_all_files(linked_slug, other_meta)
-        console.print(f"[dim]Back-link added to {linked_name_final}[/dim]")
+
+    else:
+        # Link to existing sub-target — find them in relationships or top-level
+        notes = Prompt.ask("Notes about this relationship (optional)", default="")
+        meta.setdefault("relationships", []).append({
+            "type": rel_type,
+            "person": {
+                "name": selection,
+                "relationship": rel_type,
+                "facts": {},
+                "emails": [],
+                "social": [],
+                "notes": notes,
+            },
+            "added": now()
+        })
 
     write_all_files(target_name, meta)
-    console.print("[green]Relationship added — both nodes linked in Obsidian[/green]")
+    console.print(f"[green]Relationship added[/green]")
     return meta
 
 

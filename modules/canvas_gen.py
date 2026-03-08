@@ -147,8 +147,13 @@ def generate_target_canvas(target_name: str, meta: dict):
         edges.append(_edge(f"e-{target_slug}-rels", target_id, section_id, "relationships"))
         for i, r in enumerate(relationships):
             nid = f"{target_slug}-rel-{i}"
-            nodes.append(_node(nid, col_x + NODE_W + H_GAP, row_y + i * (NODE_H + V_GAP),
-                               f"{r['target']}\n{r['type']}"))
+            p = r.get("person", {})
+            name = p.get("name", r.get("target", "Unknown"))
+            facts = p.get("facts", {})
+            label = f"{name}\n{r.get('type', '?')}"
+            if facts.get("Location"):
+                label += f"\n{facts['Location']}"
+            nodes.append(_node(nid, col_x + NODE_W + H_GAP, row_y + i * (NODE_H + V_GAP), label))
             edges.append(_edge(f"e-{nid}", section_id, nid, r.get("type", "")))
         row_y += len(relationships) * (NODE_H + V_GAP) + V_GAP
 
@@ -200,7 +205,9 @@ def generate_global_canvas():
         meta = load_meta(t)
         from_id = f"global-{t}"
         for r in meta.get("relationships", []):
-            linked_slug = name_to_target.get(r["target"])
+            p = r.get("person", {})
+            name = p.get("name", r.get("target", ""))
+            linked_slug = name_to_target.get(name)
             if linked_slug:
                 to_id = f"global-{linked_slug}"
                 edge_key = tuple(sorted([from_id, to_id]))
