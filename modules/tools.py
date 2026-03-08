@@ -93,109 +93,129 @@ def _save_mosint_pdf(data: dict, email: str, raw_dir: Path, run_time: str):
     title_style = ParagraphStyle("title", parent=styles["Title"], fontSize=18, spaceAfter=6)
     h2_style = ParagraphStyle("h2", parent=styles["Heading2"], fontSize=13, spaceBefore=14, spaceAfter=4)
     body_style = ParagraphStyle("body", parent=styles["Normal"], fontSize=10, spaceAfter=3)
-    mono_style = ParagraphStyle("mono", parent=styles["Code"], fontSize=9, spaceAfter=3)
+
+    def make_table(rows, col_widths):
+        t = Table(rows, colWidths=col_widths)
+        t.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1a1a2e")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.HexColor("#f5f5f5"), colors.white]),
+            ("GRID", (0, 0), (-1, -1), 0.5, colors.lightgrey),
+            ("FONTSIZE", (0, 0), (-1, -1), 9),
+            ("PADDING", (0, 0), (-1, -1), 5),
+            ("WORDWRAP", (0, 0), (-1, -1), True),
+        ]))
+        return t
 
     story = []
-
-    story.append(Paragraph(f"mosint Report — {email}", title_style))
+    story.append(Paragraph(f"mosint Report", title_style))
+    story.append(Paragraph(f"Target: {email}", body_style))
     story.append(Paragraph(f"Run: {run_time}", body_style))
     story.append(HRFlowable(width="100%", thickness=1, color=colors.grey))
     story.append(Spacer(1, 0.3*cm))
 
-    # IP / Location
-    if data.get("ip"):
+    # Email verification
+    story.append(Paragraph("Email Verification", h2_style))
+    verified = "Yes" if data.get("verified") else "No"
+    story.append(Paragraph(f"Verified: {verified}", body_style))
+    story.append(Spacer(1, 0.2*cm))
+
+    # IP / Location from ipapi
+    ipapi = data.get("ipapi") or {}
+    if ipapi.get("ip"):
         story.append(Paragraph("IP / Location", h2_style))
         rows = [["Field", "Value"]]
-        for field in ["ip", "city", "region", "country", "org", "timezone"]:
-            val = data.get(field)
+        for field, label in [
+            ("ip", "IP Address"), ("city", "City"), ("region", "Region"),
+            ("country_name", "Country"), ("org", "Organisation"),
+            ("timezone", "Timezone"), ("asn", "ASN"),
+        ]:
+            val = ipapi.get(field)
             if val:
-                rows.append([field.title(), str(val)])
-        t = Table(rows, colWidths=[4*cm, 12*cm])
-        t.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1a1a2e")),
-            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.HexColor("#f5f5f5"), colors.white]),
-            ("GRID", (0, 0), (-1, -1), 0.5, colors.lightgrey),
-            ("FONTSIZE", (0, 0), (-1, -1), 9),
-            ("PADDING", (0, 0), (-1, -1), 5),
-        ]))
-        story.append(t)
+                rows.append([label, str(val)])
+        story.append(make_table(rows, [4*cm, 12*cm]))
         story.append(Spacer(1, 0.3*cm))
+
+    # Social media
+    socials = {
+        "Twitter": data.get("twitter_exists"),
+        "Instagram": data.get("instagram_exists"),
+        "Spotify": data.get("spotify_exists"),
+    }
+    story.append(Paragraph("Social Media", h2_style))
+    rows = [["Platform", "Status"]]
+    for platform, exists in socials.items():
+        rows.append([platform, "Found" if exists else "Not found"])
+    story.append(make_table(rows, [6*cm, 10*cm]))
+    story.append(Spacer(1, 0.3*cm))
 
     # DNS Records
-    if data.get("dns"):
+    dns_records = data.get("dns_records") or []
+    if dns_records:
         story.append(Paragraph("DNS Records", h2_style))
         rows = [["Type", "Value"]]
-        for record_type, records in (data["dns"] or {}).items():
-            if records:
-                for r in records:
-                    rows.append([record_type, str(r)])
+        for record in dns_records:
+            rows.append([record.get("Type", "?"), record.get("Value", "?")])
+        story.append(make_table(rows, [2.5*cm, 13.5*cm]))
+        story.append(Spacer(1, 0.3*cm))
+
+    # EmailRep details
+    emailrep = (data.get("emailrep") or {}).get("details") or {}
+    if any(emailrep.values()):
+        story.append(Paragraph("Email Reputation", h2_style))
+        rows = [["Check", "Result"]]
+        labels = {
+            "blacklisted": "Blacklisted",
+            "malicious_activity": "Malicious Activity",
+            "credentials_leaked": "Credentials Leaked",
+            "data_breach": "Data Breach",
+            "disposable": "Disposable",
+            "spam": "Spam",
+            "spoofable": "Spoofable",
+        }
+        for key, label in labels.items():
+            val = emailrep.get(key)
+            if val is not None:
+                rows.append([label, "Yes" if val else "No"])
         if len(rows) > 1:
-            t = Table(rows, colWidths=[3*cm, 13*cm])
-            t.setStyle(TableStyle([
-                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1a1a2e")),
-                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.HexColor("#f5f5f5"), colors.white]),
-                ("GRID", (0, 0), (-1, -1), 0.5, colors.lightgrey),
-                ("FONTSIZE", (0, 0), (-1, -1), 8),
-                ("PADDING", (0, 0), (-1, -1), 4),
-            ]))
-            story.append(t)
+            story.append(make_table(rows, [7*cm, 9*cm]))
             story.append(Spacer(1, 0.3*cm))
 
-    # Social Media
-    socials = data.get("social_media", {}) or {}
-    if socials:
-        story.append(Paragraph("Social Media", h2_style))
-        rows = [["Platform", "Status"]]
-        for platform, exists in socials.items():
-            rows.append([platform, "Found" if exists else "Not found"])
-        t = Table(rows, colWidths=[6*cm, 10*cm])
-        t.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1a1a2e")),
-            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.HexColor("#f5f5f5"), colors.white]),
-            ("GRID", (0, 0), (-1, -1), 0.5, colors.lightgrey),
-            ("FONTSIZE", (0, 0), (-1, -1), 9),
-            ("PADDING", (0, 0), (-1, -1), 5),
-        ]))
-        story.append(t)
+    # HaveIBeenPwned
+    hibp = data.get("haveibeenpwned")
+    if hibp:
+        story.append(Paragraph("HaveIBeenPwned Breaches", h2_style))
+        if isinstance(hibp, list):
+            rows = [["Breach", "Date", "Data Types"]]
+            for b in hibp:
+                if isinstance(b, dict):
+                    rows.append([
+                        b.get("Name", "?"),
+                        b.get("BreachDate", "?"),
+                        ", ".join(b.get("DataClasses", []))
+                    ])
+            story.append(make_table(rows, [5*cm, 3*cm, 8*cm]))
+        else:
+            story.append(Paragraph(str(hibp), body_style))
         story.append(Spacer(1, 0.3*cm))
 
-    # Breaches
-    if data.get("breaches"):
-        story.append(Paragraph("Data Breaches", h2_style))
-        rows = [["Breach", "Date", "Data Types"]]
-        for b in data["breaches"]:
-            if isinstance(b, dict):
-                rows.append([
-                    b.get("Name", "?"),
-                    b.get("BreachDate", "?"),
-                    ", ".join(b.get("DataClasses", []))
-                ])
-            else:
-                rows.append([str(b), "?", "?"])
-        t = Table(rows, colWidths=[5*cm, 3*cm, 8*cm])
-        t.setStyle(TableStyle([
-            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1a1a2e")),
-            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.HexColor("#fff0f0"), colors.white]),
-            ("GRID", (0, 0), (-1, -1), 0.5, colors.lightgrey),
-            ("FONTSIZE", (0, 0), (-1, -1), 9),
-            ("PADDING", (0, 0), (-1, -1), 5),
-        ]))
-        story.append(t)
-        story.append(Spacer(1, 0.3*cm))
+    # BreachDirectory
+    bd = data.get("breachdirectory") or {}
+    if bd.get("found", 0) > 0:
+        story.append(Paragraph("BreachDirectory Results", h2_style))
+        story.append(Paragraph(f"Found: {bd['found']} records", body_style))
 
-    # Related Emails
-    if data.get("related_emails"):
-        story.append(Paragraph("Related Emails", h2_style))
-        for r in data["related_emails"]:
-            story.append(Paragraph(str(r), mono_style))
+    # Hunter.io
+    hunter = (data.get("hunter") or {}).get("data") or {}
+    hunter_emails = hunter.get("emails") or []
+    if hunter_emails:
+        story.append(Paragraph("Hunter.io Related Emails", h2_style))
+        rows = [["Email", "Type", "Confidence"]]
+        for e in hunter_emails:
+            rows.append([e.get("value", "?"), e.get("type", "?"), str(e.get("confidence", "?"))])
+        story.append(make_table(rows, [7*cm, 4*cm, 5*cm]))
+        story.append(Spacer(1, 0.3*cm))
 
     doc.build(story)
     return pdf_path
@@ -224,37 +244,28 @@ def run_mosint(target_name: str, email: str, meta: dict) -> dict:
                 data = json.loads(out_file.read_text())
                 added = []
 
-                # Breaches
-                for breach in data.get("breaches", []) or []:
-                    name = breach.get("Name", str(breach)) if isinstance(breach, dict) else str(breach)
-                    existing = {b["name"] for b in meta.get("breaches", [])}
-                    if name not in existing:
-                        meta.setdefault("breaches", []).append({
-                            "name": name,
-                            "date": breach.get("BreachDate", "?") if isinstance(breach, dict) else "?",
-                            "data_types": ", ".join(breach.get("DataClasses", [])) if isinstance(breach, dict) else "?",
-                            "source": "mosint"
-                        })
-                        added.append(f"breach: {name}")
-
-                # Related emails
-                for related in data.get("related_emails", []) or []:
-                    related_email = related if isinstance(related, str) else related.get("email", "")
-                    if related_email:
-                        existing = {e["email"] for e in meta.get("emails", [])}
-                        if related_email not in existing:
-                            meta.setdefault("emails", []).append({
-                                "email": related_email,
-                                "source": "mosint (related)",
-                                "verified": False,
-                                "notes": f"Related to {email}",
-                                "added": now()
+                # Breaches from HaveIBeenPwned
+                hibp = data.get("haveibeenpwned") or []
+                if isinstance(hibp, list):
+                    for breach in hibp:
+                        name = breach.get("Name", str(breach)) if isinstance(breach, dict) else str(breach)
+                        existing = {b["name"] for b in meta.get("breaches", [])}
+                        if name not in existing:
+                            meta.setdefault("breaches", []).append({
+                                "name": name,
+                                "date": breach.get("BreachDate", "?") if isinstance(breach, dict) else "?",
+                                "data_types": ", ".join(breach.get("DataClasses", [])) if isinstance(breach, dict) else "?",
+                                "source": "HIBP via mosint"
                             })
-                            added.append(f"related email: {related_email}")
+                            added.append(f"breach: {name}")
 
                 # Social accounts
-                socials = data.get("social_media", {}) or {}
-                for platform, exists in socials.items():
+                social_map = {
+                    "Twitter": data.get("twitter_exists"),
+                    "Instagram": data.get("instagram_exists"),
+                    "Spotify": data.get("spotify_exists"),
+                }
+                for platform, exists in social_map.items():
                     if exists:
                         existing_platforms = {s["platform"].lower() for s in meta.get("social", [])}
                         if platform.lower() not in existing_platforms:
@@ -267,21 +278,35 @@ def run_mosint(target_name: str, email: str, meta: dict) -> dict:
                             })
                             added.append(f"social: {platform}")
 
-                # DNS / IP info — save as a note
-                dns_info = []
-                if data.get("ip"):
-                    dns_info.append(f"IP: {data['ip']}")
-                if data.get("dns"):
-                    for record_type, records in (data["dns"] or {}).items():
-                        if records:
-                            dns_info.append(f"{record_type}: {', '.join(str(r) for r in records)}")
-
-                if dns_info:
+                # IP info from ipapi — save as note
+                ipapi = data.get("ipapi") or {}
+                if ipapi.get("ip"):
+                    ip_note = (
+                        f"mosint IP for {email}: {ipapi.get('ip')} | "
+                        f"{ipapi.get('city')}, {ipapi.get('region')}, {ipapi.get('country_name')} | "
+                        f"Org: {ipapi.get('org')} | ASN: {ipapi.get('asn')}"
+                    )
                     meta.setdefault("notes", []).append({
                         "date": now(),
-                        "content": f"mosint DNS/IP for {email}: " + " | ".join(dns_info)
+                        "content": ip_note
                     })
-                    added.append("DNS/IP info")
+                    added.append("IP/location info")
+
+                # Hunter related emails
+                hunter_emails = ((data.get("hunter") or {}).get("data") or {}).get("emails") or []
+                for e in hunter_emails:
+                    addr = e.get("value", "") if isinstance(e, dict) else str(e)
+                    if addr:
+                        existing = {em["email"] for em in meta.get("emails", [])}
+                        if addr not in existing:
+                            meta.setdefault("emails", []).append({
+                                "email": addr,
+                                "source": "Hunter.io via mosint",
+                                "verified": False,
+                                "notes": "Related email found by mosint",
+                                "added": now()
+                            })
+                            added.append(f"related email: {addr}")
 
                 # Save as PDF report
                 try:
