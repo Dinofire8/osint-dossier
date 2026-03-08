@@ -76,6 +76,131 @@ def run_theharvester(target_name: str, domain: str, meta: dict) -> dict:
     return meta
 
 
+def _save_mosint_pdf(data: dict, email: str, raw_dir: Path, run_time: str):
+    """Generate a PDF report from mosint JSON data using reportlab."""
+    from reportlab.lib.pagesizes import A4
+    from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+    from reportlab.lib.units import cm
+    from reportlab.lib import colors
+    from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable
+
+    pdf_path = raw_dir / f"mosint-{slug(email)}.pdf"
+    doc = SimpleDocTemplate(str(pdf_path), pagesize=A4,
+                            leftMargin=2*cm, rightMargin=2*cm,
+                            topMargin=2*cm, bottomMargin=2*cm)
+
+    styles = getSampleStyleSheet()
+    title_style = ParagraphStyle("title", parent=styles["Title"], fontSize=18, spaceAfter=6)
+    h2_style = ParagraphStyle("h2", parent=styles["Heading2"], fontSize=13, spaceBefore=14, spaceAfter=4)
+    body_style = ParagraphStyle("body", parent=styles["Normal"], fontSize=10, spaceAfter=3)
+    mono_style = ParagraphStyle("mono", parent=styles["Code"], fontSize=9, spaceAfter=3)
+
+    story = []
+
+    story.append(Paragraph(f"mosint Report — {email}", title_style))
+    story.append(Paragraph(f"Run: {run_time}", body_style))
+    story.append(HRFlowable(width="100%", thickness=1, color=colors.grey))
+    story.append(Spacer(1, 0.3*cm))
+
+    # IP / Location
+    if data.get("ip"):
+        story.append(Paragraph("IP / Location", h2_style))
+        rows = [["Field", "Value"]]
+        for field in ["ip", "city", "region", "country", "org", "timezone"]:
+            val = data.get(field)
+            if val:
+                rows.append([field.title(), str(val)])
+        t = Table(rows, colWidths=[4*cm, 12*cm])
+        t.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1a1a2e")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.HexColor("#f5f5f5"), colors.white]),
+            ("GRID", (0, 0), (-1, -1), 0.5, colors.lightgrey),
+            ("FONTSIZE", (0, 0), (-1, -1), 9),
+            ("PADDING", (0, 0), (-1, -1), 5),
+        ]))
+        story.append(t)
+        story.append(Spacer(1, 0.3*cm))
+
+    # DNS Records
+    if data.get("dns"):
+        story.append(Paragraph("DNS Records", h2_style))
+        rows = [["Type", "Value"]]
+        for record_type, records in (data["dns"] or {}).items():
+            if records:
+                for r in records:
+                    rows.append([record_type, str(r)])
+        if len(rows) > 1:
+            t = Table(rows, colWidths=[3*cm, 13*cm])
+            t.setStyle(TableStyle([
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1a1a2e")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.HexColor("#f5f5f5"), colors.white]),
+                ("GRID", (0, 0), (-1, -1), 0.5, colors.lightgrey),
+                ("FONTSIZE", (0, 0), (-1, -1), 8),
+                ("PADDING", (0, 0), (-1, -1), 4),
+            ]))
+            story.append(t)
+            story.append(Spacer(1, 0.3*cm))
+
+    # Social Media
+    socials = data.get("social_media", {}) or {}
+    if socials:
+        story.append(Paragraph("Social Media", h2_style))
+        rows = [["Platform", "Status"]]
+        for platform, exists in socials.items():
+            rows.append([platform, "Found" if exists else "Not found"])
+        t = Table(rows, colWidths=[6*cm, 10*cm])
+        t.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1a1a2e")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.HexColor("#f5f5f5"), colors.white]),
+            ("GRID", (0, 0), (-1, -1), 0.5, colors.lightgrey),
+            ("FONTSIZE", (0, 0), (-1, -1), 9),
+            ("PADDING", (0, 0), (-1, -1), 5),
+        ]))
+        story.append(t)
+        story.append(Spacer(1, 0.3*cm))
+
+    # Breaches
+    if data.get("breaches"):
+        story.append(Paragraph("Data Breaches", h2_style))
+        rows = [["Breach", "Date", "Data Types"]]
+        for b in data["breaches"]:
+            if isinstance(b, dict):
+                rows.append([
+                    b.get("Name", "?"),
+                    b.get("BreachDate", "?"),
+                    ", ".join(b.get("DataClasses", []))
+                ])
+            else:
+                rows.append([str(b), "?", "?"])
+        t = Table(rows, colWidths=[5*cm, 3*cm, 8*cm])
+        t.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1a1a2e")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.HexColor("#fff0f0"), colors.white]),
+            ("GRID", (0, 0), (-1, -1), 0.5, colors.lightgrey),
+            ("FONTSIZE", (0, 0), (-1, -1), 9),
+            ("PADDING", (0, 0), (-1, -1), 5),
+        ]))
+        story.append(t)
+        story.append(Spacer(1, 0.3*cm))
+
+    # Related Emails
+    if data.get("related_emails"):
+        story.append(Paragraph("Related Emails", h2_style))
+        for r in data["related_emails"]:
+            story.append(Paragraph(str(r), mono_style))
+
+    doc.build(story)
+    return pdf_path
+
+
 def run_mosint(target_name: str, email: str, meta: dict) -> dict:
     """Run mosint against an email address and parse all results into meta."""
     console.print(f"\n[cyan]Running mosint on {email}...[/cyan]")
@@ -158,54 +283,12 @@ def run_mosint(target_name: str, email: str, meta: dict) -> dict:
                     })
                     added.append("DNS/IP info")
 
-                # Save human-readable markdown version of raw output
-                md_lines = [
-                    f"# mosint — {email}",
-                    f"> Run date: {now()}",
-                    "",
-                ]
-
-                if data.get("ip"):
-                    md_lines += ["## IP / Location", ""]
-                    md_lines.append(f"- IP: `{data.get('ip')}`")
-                    if data.get("city"):
-                        md_lines.append(f"- Location: {data.get('city')}, {data.get('country')}")
-                    if data.get("org"):
-                        md_lines.append(f"- Organisation: {data.get('org')}")
-                    md_lines.append("")
-
-                if data.get("dns"):
-                    md_lines += ["## DNS Records", ""]
-                    for record_type, records in (data["dns"] or {}).items():
-                        if records:
-                            for r in records:
-                                md_lines.append(f"- {record_type}: `{r}`")
-                    md_lines.append("")
-
-                socials = data.get("social_media", {}) or {}
-                if any(socials.values()):
-                    md_lines += ["## Social Media", ""]
-                    for platform, exists in socials.items():
-                        status = "exists" if exists else "not found"
-                        md_lines.append(f"- {platform}: {status}")
-                    md_lines.append("")
-
-                if data.get("breaches"):
-                    md_lines += ["## Breaches", ""]
-                    for b in data["breaches"]:
-                        name = b.get("Name", str(b)) if isinstance(b, dict) else str(b)
-                        md_lines.append(f"- {name}")
-                    md_lines.append("")
-
-                if data.get("related_emails"):
-                    md_lines += ["## Related Emails", ""]
-                    for r in data["related_emails"]:
-                        md_lines.append(f"- `{r}`")
-                    md_lines.append("")
-
-                md_path = raw_dir / f"mosint-{slug(email)}.md"
-                md_path.write_text("\n".join(md_lines))
-                console.print(f"[dim]Markdown report saved to {md_path}[/dim]")
+                # Save as PDF report
+                try:
+                    _save_mosint_pdf(data, email, raw_dir, now())
+                    console.print(f"[dim]PDF report saved to {raw_dir}/mosint-{slug(email)}.pdf[/dim]")
+                except Exception as pdf_err:
+                    console.print(f"[yellow]Could not generate PDF: {pdf_err}[/yellow]")
 
                 if added:
                     console.print(f"[green]mosint complete — added: {', '.join(added)}[/green]")

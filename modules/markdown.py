@@ -206,7 +206,10 @@ def write_all_files(target_name: str, meta: dict):
         (d / filename).write_text(content)
 
     from modules.meta import save_meta
+    from modules.canvas_gen import generate_target_canvas, generate_global_canvas
     save_meta(target_name, meta)
+    generate_target_canvas(target_name, meta)
+    generate_global_canvas()
     rebuild_global_index()
 
 
