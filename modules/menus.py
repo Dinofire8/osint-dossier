@@ -45,7 +45,7 @@ BACK_SENTINEL = "__BACK__"
 def _select(prompt: str, choices: list, **kwargs):
     """questionary.select with Ctrl+C → back."""
     try:
-        result = _select(prompt, choices=choices, **kwargs)
+        result = questionary.select(prompt, choices=choices, **kwargs).ask()
         return result
     except KeyboardInterrupt:
         return None
@@ -53,7 +53,7 @@ def _select(prompt: str, choices: list, **kwargs):
 
 def _checkbox(prompt: str, choices: list, **kwargs):
     try:
-        return _checkbox(prompt, choices=choices, **kwargs)
+        return questionary.checkbox(prompt, choices=choices, **kwargs).ask()
     except KeyboardInterrupt:
         return None
 

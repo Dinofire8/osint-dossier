@@ -22,7 +22,7 @@ console = Console()
 
 def _select(prompt, choices, **kw):
     try:
-        return _select(prompt, choices=choices, **kw).ask()
+        return questionary.select(prompt, choices=choices, **kw).ask()
     except KeyboardInterrupt:
         return None
 
@@ -68,7 +68,7 @@ def add_domain(target_name: str, meta: dict) -> dict:
     if not domain:
         return meta
 
-    dtype = _select("Type:", choices=["domain", "subdomain", "ip", "Back"]).ask()
+    dtype = _select("Type:", choices=["domain", "subdomain", "ip", "Back"])
     if not dtype or dtype == "Back":
         return meta
 
@@ -89,7 +89,7 @@ def add_domain(target_name: str, meta: dict) -> dict:
 
 def add_social(target_name: str, meta: dict) -> dict:
     console.print()
-    platform = _select("Platform:", choices=SOCIAL_PLATFORMS + ["Back"]).ask()
+    platform = _select("Platform:", choices=SOCIAL_PLATFORMS + ["Back"])
     if not platform or platform == "Back":
         return meta
 
@@ -186,7 +186,7 @@ def collect_person_details(person_name: str, existing_meta: dict, context_name: 
             platform = _select(
                 "  Platform:",
                 choices=SOCIAL_PLATFORMS + ["Done"]
-            ).ask()
+            )
             if not platform or platform == "Done":
                 break
             username = _ask("  Username", default="")
@@ -220,7 +220,7 @@ def add_relationship(target_name: str, meta: dict) -> dict:
     other_names = [n for n in all_names if n != current_name]
 
     choices = other_names + ["Add new person", "Back"]
-    selection = _select("Link to existing person or add new:", choices=choices).ask()
+    selection = _select("Link to existing person or add new:", choices=choices)
 
     if not selection or selection == "Back":
         return meta
@@ -229,7 +229,7 @@ def add_relationship(target_name: str, meta: dict) -> dict:
     rel_type = _select(
         "Relationship type:",
         choices=RELATIONSHIP_TYPES + ["Back"]
-    ).ask()
+    )
     if not rel_type or rel_type == "Back":
         return meta
 
@@ -288,7 +288,7 @@ def add_relationship(target_name: str, meta: dict) -> dict:
                 platform = _select(
                     "  Platform:",
                     choices=SOCIAL_PLATFORMS + ["Done"]
-                ).ask()
+                )
                 if not platform or platform == "Done":
                     break
                 username = _ask("  Username", default="")
@@ -386,13 +386,13 @@ def add_alias(target_name: str, meta: dict) -> dict:
     if not alias:
         return meta
 
-    context = _select("Context:", choices=ALIAS_CONTEXTS).ask()
+    context = _select("Context:", choices=ALIAS_CONTEXTS)
     if not context:
         return meta
 
     platform = _ask("Platform or site (optional)", default="")
     url = _ask("URL or profile link (optional)", default="")
-    confidence = _select("Confidence:", choices=CONFIDENCE_LEVELS).ask()
+    confidence = _select("Confidence:", choices=CONFIDENCE_LEVELS)
     if not confidence:
         return meta
     source = _ask("Source", default="manual")
@@ -419,13 +419,13 @@ def add_address(target_name: str, meta: dict) -> dict:
     if not address:
         return meta
 
-    addr_type = _select("Type:", choices=ADDRESS_TYPES).ask()
+    addr_type = _select("Type:", choices=ADDRESS_TYPES)
     if not addr_type:
         return meta
 
     date_from = _ask("Date from (YYYY-MM or approximate)", default="")
     date_to   = _ask("Date to (leave blank if current)", default="")
-    confidence = _select("Confidence:", choices=CONFIDENCE_LEVELS).ask()
+    confidence = _select("Confidence:", choices=CONFIDENCE_LEVELS)
     if not confidence:
         return meta
     source = _ask("Source", default="manual")
@@ -452,7 +452,7 @@ def add_vehicle(target_name: str, meta: dict) -> dict:
     if not plate:
         return meta
 
-    vtype = _select("Vehicle type:", choices=VEHICLE_TYPES).ask()
+    vtype = _select("Vehicle type:", choices=VEHICLE_TYPES)
     if not vtype:
         return meta
 
@@ -461,7 +461,7 @@ def add_vehicle(target_name: str, meta: dict) -> dict:
     year  = _ask("Year", default="")
     colour = _ask("Colour", default="")
     registered_to = _ask("Registered to (if known)", default="")
-    confidence = _select("Confidence:", choices=CONFIDENCE_LEVELS).ask()
+    confidence = _select("Confidence:", choices=CONFIDENCE_LEVELS)
     if not confidence:
         return meta
     source = _ask("Source", default="manual")
@@ -492,9 +492,9 @@ def add_physical(target_name: str, meta: dict) -> dict:
     existing = meta.get("physical", {})
 
     height  = _ask("  Height (e.g. 6ft 1in / 185cm)", default=existing.get("height", ""))
-    build   = _select("  Build:", choices=["(skip)"] + BUILD_TYPES).ask()
-    hair    = _select("  Hair colour:", choices=["(skip)"] + HAIR_COLOURS).ask()
-    eyes    = _select("  Eye colour:", choices=["(skip)"] + EYE_COLOURS).ask()
+    build   = _select("  Build:", choices=["(skip)"] + BUILD_TYPES)
+    hair    = _select("  Hair colour:", choices=["(skip)"] + HAIR_COLOURS)
+    eyes    = _select("  Eye colour:", choices=["(skip)"] + EYE_COLOURS)
     marks   = _ask("  Distinguishing marks / tattoos / scars", default=existing.get("marks", ""))
     last_seen_wearing = _ask("  Last seen wearing", default=existing.get("last_seen_wearing", ""))
     source  = _ask("  Source", default="manual")
