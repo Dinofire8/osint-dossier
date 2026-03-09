@@ -525,37 +525,77 @@ def add_timeline_event(target_name: str, meta: dict) -> dict:
 
 def sync_all_relationships():
     """
-    Walk every target and refresh relationship person snapshots
-    so facts/emails reflect current target data.
-    Call this once to repair any stale back-links.
+    Two-pass sync:
+    1. Refresh person snapshots (facts/emails) from live target data
+    2. Create missing back-links between targets that reference each other
     """
     from modules.meta import list_targets, load_meta
     from modules.markdown import write_all_files as _write
 
     targets  = list_targets()
     slug_map = {load_meta(t).get("name", t): t for t in targets}
+    name_map = {t: load_meta(t).get("name", t) for t in targets}
     updated  = 0
 
+    # ── Pass 1: refresh snapshots ────────────────────────────────────────────
     for t in targets:
         meta    = load_meta(t)
         changed = False
         for r in meta.get("relationships", []):
-            p    = r.get("person", {})
-            name = p.get("name")
-            if not name:
+            p           = r.get("person", {})
+            linked_name = p.get("name")
+            if not linked_name:
                 continue
-            linked_slug = slug_map.get(name)
+            linked_slug = slug_map.get(linked_name)
             if not linked_slug:
                 continue
             linked_meta = load_meta(linked_slug)
-            new_facts  = linked_meta.get("facts",  {})
-            new_emails = linked_meta.get("emails", [])
+            new_facts   = linked_meta.get("facts",  {})
+            new_emails  = linked_meta.get("emails", [])
             if p.get("facts") != new_facts or p.get("emails") != new_emails:
                 p["facts"]  = new_facts
                 p["emails"] = new_emails
                 changed = True
         if changed:
             _write(t, meta)
+            updated += 1
+
+    # ── Pass 2: create missing back-links ────────────────────────────────────
+    for t in targets:
+        meta     = load_meta(t)
+        my_name  = name_map[t]
+
+        for r in meta.get("relationships", []):
+            linked_name = r.get("person", {}).get("name")
+            if not linked_name:
+                continue
+            linked_slug = slug_map.get(linked_name)
+            if not linked_slug or linked_slug == t:
+                continue
+
+            # Check whether the other target already has a back-link to us
+            other_meta = load_meta(linked_slug)
+            already    = any(
+                rel.get("person", {}).get("name") == my_name
+                for rel in other_meta.get("relationships", [])
+            )
+            if already:
+                continue
+
+            # Create the back-link
+            other_meta.setdefault("relationships", []).append({
+                "type":   r.get("type", "linked-to"),
+                "person": {
+                    "name":         my_name,
+                    "relationship": r.get("type", "linked-to"),
+                    "facts":        meta.get("facts",  {}),
+                    "emails":       meta.get("emails", []),
+                    "social":       [],
+                    "notes":        f"Auto back-link from {my_name}",
+                },
+                "added": now(),
+            })
+            _write(linked_slug, other_meta)
             updated += 1
 
     return updated
