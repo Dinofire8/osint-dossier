@@ -228,76 +228,150 @@ def menu_target_detail(target_name: str, meta: dict):
         table.add_column(style="dim")
         table.add_column(style="cyan")
         table.add_row("Emails",        str(len(meta.get("emails", []))))
-        table.add_row("Domains",       str(len(meta.get("domains", []))))
         table.add_row("Social",        str(len(meta.get("social", []))))
+        table.add_row("Aliases",       str(len(meta.get("aliases", []))))
+        table.add_row("Addresses",     str(len(meta.get("addresses", []))))
+        table.add_row("Vehicles",      str(len(meta.get("vehicles", []))))
         table.add_row("Breaches",      str(len(meta.get("breaches", []))))
         table.add_row("Relationships", str(len(meta.get("relationships", []))))
+        table.add_row("Timeline",      str(len(meta.get("timeline", []))))
         console.print(table)
 
         choice = questionary.select(
-            "What would you like to add/edit?",
+            "Section:",
             choices=[
-                questionary.Choice("Add email",                   "email"),
-                questionary.Choice("Add domain/subdomain",        "domain"),
-                questionary.Choice("Add social media profile",    "social"),
-                questionary.Choice("Add alias / username",        "alias"),
-                questionary.Choice("Add address",                 "address"),
-                questionary.Choice("Add vehicle",                 "vehicle"),
-                questionary.Choice("Physical description",        "physical"),
-                questionary.Choice("Add timeline event",          "timeline"),
-                questionary.Choice("Add breach",                  "breach"),
-                questionary.Choice("Add relationship",            "relationship"),
-                questionary.Choice("Add note",                    "note"),
-                questionary.Choice("Run theHarvester",            "harvester"),
-                questionary.Choice("Run mosint on email",         "mosint"),
-                questionary.Choice("Show all findings",           "show"),
-                questionary.Choice("Back",                        "back"),
+                questionary.Choice("Identity",      "identity"),
+                questionary.Choice("Digital",       "digital"),
+                questionary.Choice("Physical",      "physical_menu"),
+                questionary.Choice("Intelligence",  "intel"),
+                questionary.Choice("Run tools",     "tools_menu"),
+                questionary.Choice("Show all findings", "show"),
+                questionary.Choice("Back",          "back"),
             ]
         ).ask()
 
-        if choice == "email":
-            meta = add_email(target_name, meta)
-        elif choice == "domain":
-            meta = add_domain(target_name, meta)
-        elif choice == "social":
-            meta = add_social(target_name, meta)
-        elif choice == "alias":
-            meta = add_alias(target_name, meta)
-        elif choice == "address":
-            meta = add_address(target_name, meta)
-        elif choice == "vehicle":
-            meta = add_vehicle(target_name, meta)
-        elif choice == "physical":
-            meta = add_physical(target_name, meta)
-        elif choice == "timeline":
-            meta = add_timeline_event(target_name, meta)
-        elif choice == "breach":
-            meta = add_breach(target_name, meta)
-        elif choice == "relationship":
-            meta = add_relationship(target_name, meta)
-        elif choice == "note":
-            meta = add_note(target_name, meta)
-        elif choice == "harvester":
-            domain = Prompt.ask("Domain to scan (leave blank to go back)")
-            if domain:
-                meta = run_theharvester(target_name, domain, meta)
-                write_all_files(target_name, meta)
-        elif choice == "mosint":
-            emails = [e["email"] for e in meta.get("emails", [])]
-            if not emails:
-                email = Prompt.ask("Email to scan (leave blank to go back)")
-            else:
-                email = questionary.select(
-                    "Select email:",
-                    choices=emails + ["Back"]
-                ).ask()
-            if email and email != "Back":
-                meta = run_mosint(target_name, email, meta)
-                write_all_files(target_name, meta)
+        if choice == "identity":
+            meta = _menu_identity(target_name, meta)
+        elif choice == "digital":
+            meta = _menu_digital(target_name, meta)
+        elif choice == "physical_menu":
+            meta = _menu_physical(target_name, meta)
+        elif choice == "intel":
+            meta = _menu_intel(target_name, meta)
+        elif choice == "tools_menu":
+            meta = _menu_tools(target_name, meta)
         elif choice == "show":
             show_findings(target_name, meta)
         elif choice == "back":
             break
+
+
+def _menu_identity(target_name: str, meta: dict) -> dict:
+    choice = questionary.select(
+        "Identity:",
+        choices=[
+            "Add alias / username",
+            "Add relationship",
+            "Add note",
+            "Back",
+        ]
+    ).ask()
+    if choice == "Add alias / username":
+        meta = add_alias(target_name, meta)
+    elif choice == "Add relationship":
+        meta = add_relationship(target_name, meta)
+    elif choice == "Add note":
+        meta = add_note(target_name, meta)
+    return meta
+
+
+def _menu_digital(target_name: str, meta: dict) -> dict:
+    choice = questionary.select(
+        "Digital footprint:",
+        choices=[
+            "Add email",
+            "Add domain / subdomain",
+            "Add social media profile",
+            "Add breach",
+            "Back",
+        ]
+    ).ask()
+    if choice == "Add email":
+        meta = add_email(target_name, meta)
+    elif choice == "Add domain / subdomain":
+        meta = add_domain(target_name, meta)
+    elif choice == "Add social media profile":
+        meta = add_social(target_name, meta)
+    elif choice == "Add breach":
+        meta = add_breach(target_name, meta)
+    return meta
+
+
+def _menu_physical(target_name: str, meta: dict) -> dict:
+    choice = questionary.select(
+        "Physical:",
+        choices=[
+            "Physical description",
+            "Add vehicle",
+            "Add address",
+            "Add timeline event",
+            "Back",
+        ]
+    ).ask()
+    if choice == "Physical description":
+        meta = add_physical(target_name, meta)
+    elif choice == "Add vehicle":
+        meta = add_vehicle(target_name, meta)
+    elif choice == "Add address":
+        meta = add_address(target_name, meta)
+    elif choice == "Add timeline event":
+        meta = add_timeline_event(target_name, meta)
+    return meta
+
+
+def _menu_intel(target_name: str, meta: dict) -> dict:
+    choice = questionary.select(
+        "Intelligence:",
+        choices=[
+            "Add timeline event",
+            "Add note",
+            "Back",
+        ]
+    ).ask()
+    if choice == "Add timeline event":
+        meta = add_timeline_event(target_name, meta)
+    elif choice == "Add note":
+        meta = add_note(target_name, meta)
+    return meta
+
+
+def _menu_tools(target_name: str, meta: dict) -> dict:
+    choice = questionary.select(
+        "Run tools:",
+        choices=[
+            "mosint — email OSINT",
+            "theHarvester — domain recon",
+            "Back",
+        ]
+    ).ask()
+
+    if choice == "mosint — email OSINT":
+        emails = [e["email"] for e in meta.get("emails", [])]
+        if not emails:
+            email = Prompt.ask("Email to scan (leave blank to go back)")
+        else:
+            email = questionary.select("Select email:", choices=emails + ["Back"]).ask()
+        if email and email != "Back":
+            meta = run_mosint(target_name, email, meta)
+            write_all_files(target_name, meta)
+
+    elif choice == "theHarvester — domain recon":
+        domain = Prompt.ask("Domain to scan (leave blank to go back)")
+        if domain:
+            meta = run_theharvester(target_name, domain, meta)
+            write_all_files(target_name, meta)
+
+    return meta
 
 
 def menu_relationships():
