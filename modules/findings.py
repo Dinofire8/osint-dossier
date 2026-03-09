@@ -18,15 +18,37 @@ from modules.markdown import write_all_files
 console = Console()
 
 
+# ── Nav helpers (mirrors menus.py) ───────────────────────────────────────────
+
+def _select(prompt, choices, **kw):
+    try:
+        return _select(prompt, choices=choices, **kw).ask()
+    except KeyboardInterrupt:
+        return None
+
+def _ask(prompt, default=""):
+    try:
+        val = _ask(prompt, default=default)
+        return "" if val.strip().lower() == "q" else val
+    except KeyboardInterrupt:
+        return ""
+
+def _confirm(prompt, default=True):
+    try:
+        return _confirm(prompt, default=default)
+    except KeyboardInterrupt:
+        return False
+
+
 def add_email(target_name: str, meta: dict) -> dict:
     console.print()
-    email = Prompt.ask("Email address (leave blank to go back)")
+    email = _ask("Email address (leave blank to go back)")
     if not email:
         return meta
 
-    source = Prompt.ask("Source (e.g. Google, LinkedIn, theHarvester)", default="manual")
-    verified = Confirm.ask("Verified?", default=False)
-    notes = Prompt.ask("Notes (optional)", default="")
+    source = _ask("Source (e.g. Google, LinkedIn, theHarvester)", default="manual")
+    verified = _confirm("Verified?", default=False)
+    notes = _ask("Notes (optional)", default="")
 
     meta.setdefault("emails", []).append({
         "email": email,
@@ -42,16 +64,16 @@ def add_email(target_name: str, meta: dict) -> dict:
 
 def add_domain(target_name: str, meta: dict) -> dict:
     console.print()
-    domain = Prompt.ask("Domain or subdomain (leave blank to go back)")
+    domain = _ask("Domain or subdomain (leave blank to go back)")
     if not domain:
         return meta
 
-    dtype = questionary.select("Type:", choices=["domain", "subdomain", "ip", "Back"]).ask()
+    dtype = _select("Type:", choices=["domain", "subdomain", "ip", "Back"]).ask()
     if not dtype or dtype == "Back":
         return meta
 
-    source = Prompt.ask("Source", default="manual")
-    notes = Prompt.ask("Notes (optional)", default="")
+    source = _ask("Source", default="manual")
+    notes = _ask("Notes (optional)", default="")
 
     meta.setdefault("domains", []).append({
         "domain": domain,
@@ -67,16 +89,16 @@ def add_domain(target_name: str, meta: dict) -> dict:
 
 def add_social(target_name: str, meta: dict) -> dict:
     console.print()
-    platform = questionary.select("Platform:", choices=SOCIAL_PLATFORMS + ["Back"]).ask()
+    platform = _select("Platform:", choices=SOCIAL_PLATFORMS + ["Back"]).ask()
     if not platform or platform == "Back":
         return meta
 
-    username = Prompt.ask("Username (leave blank to go back)")
+    username = _ask("Username (leave blank to go back)")
     if not username:
         return meta
 
-    url = Prompt.ask("URL (optional)", default="")
-    notes = Prompt.ask("Notes (optional)", default="")
+    url = _ask("URL (optional)", default="")
+    notes = _ask("Notes (optional)", default="")
 
     meta.setdefault("social", []).append({
         "platform": platform,
@@ -92,13 +114,13 @@ def add_social(target_name: str, meta: dict) -> dict:
 
 def add_breach(target_name: str, meta: dict) -> dict:
     console.print()
-    name = Prompt.ask("Breach name (leave blank to go back)")
+    name = _ask("Breach name (leave blank to go back)")
     if not name:
         return meta
 
-    date = Prompt.ask("Breach date (optional)", default="?")
-    data_types = Prompt.ask("Data types (e.g. emails, passwords, phone)", default="?")
-    source = Prompt.ask("Source (e.g. HIBP, manual)", default="manual")
+    date = _ask("Breach date (optional)", default="?")
+    data_types = _ask("Data types (e.g. emails, passwords, phone)", default="?")
+    source = _ask("Source (e.g. HIBP, manual)", default="manual")
 
     meta.setdefault("breaches", []).append({
         "name": name,
@@ -118,7 +140,7 @@ def collect_person_details(person_name: str, existing_meta: dict, context_name: 
 
     # DOB / Age
     current_dob = existing_meta.get("facts", {}).get("DOB", "")
-    dob = Prompt.ask(f"  Date of birth (YYYY-MM-DD)", default=current_dob)
+    dob = _ask(f"  Date of birth (YYYY-MM-DD)", default=current_dob)
     if dob:
         existing_meta["facts"]["DOB"] = dob
         try:
@@ -130,23 +152,23 @@ def collect_person_details(person_name: str, existing_meta: dict, context_name: 
             console.print(f"  [dim]Age calculated: {age}[/dim]")
         except ValueError:
             console.print("  [yellow]Could not parse DOB[/yellow]")
-            age_val = Prompt.ask("  Age", default=existing_meta.get("facts", {}).get("Age", ""))
+            age_val = _ask("  Age", default=existing_meta.get("facts", {}).get("Age", ""))
             if age_val:
                 existing_meta["facts"]["Age"] = age_val
     else:
-        age_val = Prompt.ask("  Age (leave blank to skip)", default=existing_meta.get("facts", {}).get("Age", ""))
+        age_val = _ask("  Age (leave blank to skip)", default=existing_meta.get("facts", {}).get("Age", ""))
         if age_val:
             existing_meta["facts"]["Age"] = age_val
 
     # Core facts
     for field in ["Location", "Employer", "Phone"]:
         current = existing_meta.get("facts", {}).get(field, "")
-        val = Prompt.ask(f"  {field}", default=current)
+        val = _ask(f"  {field}", default=current)
         if val:
             existing_meta["facts"][field] = val
 
     # Email
-    email_val = Prompt.ask("  Email (leave blank to skip)", default="")
+    email_val = _ask("  Email (leave blank to skip)", default="")
     if email_val:
         existing_emails = {e["email"] for e in existing_meta.get("emails", [])}
         if email_val not in existing_emails:
@@ -159,16 +181,16 @@ def collect_person_details(person_name: str, existing_meta: dict, context_name: 
             })
 
     # Social media
-    if Confirm.ask("  Add social media profiles?", default=False):
+    if _confirm("  Add social media profiles?", default=False):
         while True:
-            platform = questionary.select(
+            platform = _select(
                 "  Platform:",
                 choices=SOCIAL_PLATFORMS + ["Done"]
             ).ask()
             if not platform or platform == "Done":
                 break
-            username = Prompt.ask("  Username", default="")
-            url = Prompt.ask("  URL (optional)", default="")
+            username = _ask("  Username", default="")
+            url = _ask("  URL (optional)", default="")
             if username:
                 existing_meta.setdefault("social", []).append({
                     "platform": platform,
@@ -179,7 +201,7 @@ def collect_person_details(person_name: str, existing_meta: dict, context_name: 
                 })
 
     # Notes
-    note_val = Prompt.ask("  Investigation notes (optional)", default="")
+    note_val = _ask("  Investigation notes (optional)", default="")
     if note_val:
         existing_meta.setdefault("notes", []).append({
             "date": now(),
@@ -198,13 +220,13 @@ def add_relationship(target_name: str, meta: dict) -> dict:
     other_names = [n for n in all_names if n != current_name]
 
     choices = other_names + ["Add new person", "Back"]
-    selection = questionary.select("Link to existing person or add new:", choices=choices).ask()
+    selection = _select("Link to existing person or add new:", choices=choices).ask()
 
     if not selection or selection == "Back":
         return meta
 
     # ── Relationship type first ──────────────────────────────────────────────
-    rel_type = questionary.select(
+    rel_type = _select(
         "Relationship type:",
         choices=RELATIONSHIP_TYPES + ["Back"]
     ).ask()
@@ -213,7 +235,7 @@ def add_relationship(target_name: str, meta: dict) -> dict:
 
     # ── Person details ───────────────────────────────────────────────────────
     if selection == "Add new person":
-        linked_name = Prompt.ask("Full name (leave blank to go back)")
+        linked_name = _ask("Full name (leave blank to go back)")
         if not linked_name:
             return meta
 
@@ -228,7 +250,7 @@ def add_relationship(target_name: str, meta: dict) -> dict:
 
         console.print(f"\n[dim]--- What do you know about {linked_name}? (leave blank to skip) ---[/dim]\n")
 
-        dob = Prompt.ask("  Date of birth (YYYY-MM-DD)", default="")
+        dob = _ask("  Date of birth (YYYY-MM-DD)", default="")
         if dob:
             person["facts"]["DOB"] = dob
             try:
@@ -239,20 +261,20 @@ def add_relationship(target_name: str, meta: dict) -> dict:
                 person["facts"]["Age"] = str(age)
                 console.print(f"  [dim]Age calculated: {age}[/dim]")
             except ValueError:
-                age_val = Prompt.ask("  Age", default="")
+                age_val = _ask("  Age", default="")
                 if age_val:
                     person["facts"]["Age"] = age_val
         else:
-            age_val = Prompt.ask("  Age", default="")
+            age_val = _ask("  Age", default="")
             if age_val:
                 person["facts"]["Age"] = age_val
 
         for field in ["Location", "Employer", "Phone"]:
-            val = Prompt.ask(f"  {field}", default="")
+            val = _ask(f"  {field}", default="")
             if val:
                 person["facts"][field] = val
 
-        email_val = Prompt.ask("  Email", default="")
+        email_val = _ask("  Email", default="")
         if email_val:
             person["emails"].append({
                 "email": email_val,
@@ -261,16 +283,16 @@ def add_relationship(target_name: str, meta: dict) -> dict:
                 "added": now()
             })
 
-        if Confirm.ask("  Add social media?", default=False):
+        if _confirm("  Add social media?", default=False):
             while True:
-                platform = questionary.select(
+                platform = _select(
                     "  Platform:",
                     choices=SOCIAL_PLATFORMS + ["Done"]
                 ).ask()
                 if not platform or platform == "Done":
                     break
-                username = Prompt.ask("  Username", default="")
-                url = Prompt.ask("  URL (optional)", default="")
+                username = _ask("  Username", default="")
+                url = _ask("  URL (optional)", default="")
                 if username:
                     person["social"].append({
                         "platform": platform,
@@ -279,7 +301,7 @@ def add_relationship(target_name: str, meta: dict) -> dict:
                         "added": now()
                     })
 
-        person["notes"] = Prompt.ask("  Notes about this person", default="")
+        person["notes"] = _ask("  Notes about this person", default="")
 
         meta.setdefault("relationships", []).append({
             "type": rel_type,
@@ -293,7 +315,7 @@ def add_relationship(target_name: str, meta: dict) -> dict:
 
     else:
         # ── Link to existing target — write back-link both ways ──────────────
-        notes = Prompt.ask("Notes about this relationship (optional)", default="")
+        notes = _ask("Notes about this relationship (optional)", default="")
 
         # Load the other target's full meta so we can snapshot their details
         slug_map    = name_to_slug_map()
@@ -345,7 +367,7 @@ def add_relationship(target_name: str, meta: dict) -> dict:
 
 def add_note(target_name: str, meta: dict) -> dict:
     console.print()
-    content = Prompt.ask("Note (leave blank to go back)")
+    content = _ask("Note (leave blank to go back)")
     if not content:
         return meta
 
@@ -360,21 +382,21 @@ def add_note(target_name: str, meta: dict) -> dict:
 
 def add_alias(target_name: str, meta: dict) -> dict:
     console.print()
-    alias = Prompt.ask("Alias / username (leave blank to go back)")
+    alias = _ask("Alias / username (leave blank to go back)")
     if not alias:
         return meta
 
-    context = questionary.select("Context:", choices=ALIAS_CONTEXTS).ask()
+    context = _select("Context:", choices=ALIAS_CONTEXTS).ask()
     if not context:
         return meta
 
-    platform = Prompt.ask("Platform or site (optional)", default="")
-    url = Prompt.ask("URL or profile link (optional)", default="")
-    confidence = questionary.select("Confidence:", choices=CONFIDENCE_LEVELS).ask()
+    platform = _ask("Platform or site (optional)", default="")
+    url = _ask("URL or profile link (optional)", default="")
+    confidence = _select("Confidence:", choices=CONFIDENCE_LEVELS).ask()
     if not confidence:
         return meta
-    source = Prompt.ask("Source", default="manual")
-    notes = Prompt.ask("Notes (optional)", default="")
+    source = _ask("Source", default="manual")
+    notes = _ask("Notes (optional)", default="")
 
     meta.setdefault("aliases", []).append({
         "alias": alias,
@@ -393,21 +415,21 @@ def add_alias(target_name: str, meta: dict) -> dict:
 
 def add_address(target_name: str, meta: dict) -> dict:
     console.print()
-    address = Prompt.ask("Address (leave blank to go back)")
+    address = _ask("Address (leave blank to go back)")
     if not address:
         return meta
 
-    addr_type = questionary.select("Type:", choices=ADDRESS_TYPES).ask()
+    addr_type = _select("Type:", choices=ADDRESS_TYPES).ask()
     if not addr_type:
         return meta
 
-    date_from = Prompt.ask("Date from (YYYY-MM or approximate)", default="")
-    date_to   = Prompt.ask("Date to (leave blank if current)", default="")
-    confidence = questionary.select("Confidence:", choices=CONFIDENCE_LEVELS).ask()
+    date_from = _ask("Date from (YYYY-MM or approximate)", default="")
+    date_to   = _ask("Date to (leave blank if current)", default="")
+    confidence = _select("Confidence:", choices=CONFIDENCE_LEVELS).ask()
     if not confidence:
         return meta
-    source = Prompt.ask("Source", default="manual")
-    notes  = Prompt.ask("Notes (optional)", default="")
+    source = _ask("Source", default="manual")
+    notes  = _ask("Notes (optional)", default="")
 
     meta.setdefault("addresses", []).append({
         "address":    address,
@@ -426,24 +448,24 @@ def add_address(target_name: str, meta: dict) -> dict:
 
 def add_vehicle(target_name: str, meta: dict) -> dict:
     console.print()
-    plate = Prompt.ask("Plate / registration (leave blank to go back)")
+    plate = _ask("Plate / registration (leave blank to go back)")
     if not plate:
         return meta
 
-    vtype = questionary.select("Vehicle type:", choices=VEHICLE_TYPES).ask()
+    vtype = _select("Vehicle type:", choices=VEHICLE_TYPES).ask()
     if not vtype:
         return meta
 
-    make  = Prompt.ask("Make (e.g. Ford)", default="")
-    model = Prompt.ask("Model (e.g. Focus)", default="")
-    year  = Prompt.ask("Year", default="")
-    colour = Prompt.ask("Colour", default="")
-    registered_to = Prompt.ask("Registered to (if known)", default="")
-    confidence = questionary.select("Confidence:", choices=CONFIDENCE_LEVELS).ask()
+    make  = _ask("Make (e.g. Ford)", default="")
+    model = _ask("Model (e.g. Focus)", default="")
+    year  = _ask("Year", default="")
+    colour = _ask("Colour", default="")
+    registered_to = _ask("Registered to (if known)", default="")
+    confidence = _select("Confidence:", choices=CONFIDENCE_LEVELS).ask()
     if not confidence:
         return meta
-    source = Prompt.ask("Source", default="manual")
-    notes  = Prompt.ask("Notes (optional)", default="")
+    source = _ask("Source", default="manual")
+    notes  = _ask("Notes (optional)", default="")
 
     meta.setdefault("vehicles", []).append({
         "plate":           plate,
@@ -469,14 +491,14 @@ def add_physical(target_name: str, meta: dict) -> dict:
 
     existing = meta.get("physical", {})
 
-    height  = Prompt.ask("  Height (e.g. 6ft 1in / 185cm)", default=existing.get("height", ""))
-    build   = questionary.select("  Build:", choices=["(skip)"] + BUILD_TYPES).ask()
-    hair    = questionary.select("  Hair colour:", choices=["(skip)"] + HAIR_COLOURS).ask()
-    eyes    = questionary.select("  Eye colour:", choices=["(skip)"] + EYE_COLOURS).ask()
-    marks   = Prompt.ask("  Distinguishing marks / tattoos / scars", default=existing.get("marks", ""))
-    last_seen_wearing = Prompt.ask("  Last seen wearing", default=existing.get("last_seen_wearing", ""))
-    source  = Prompt.ask("  Source", default="manual")
-    notes   = Prompt.ask("  Notes (optional)", default="")
+    height  = _ask("  Height (e.g. 6ft 1in / 185cm)", default=existing.get("height", ""))
+    build   = _select("  Build:", choices=["(skip)"] + BUILD_TYPES).ask()
+    hair    = _select("  Hair colour:", choices=["(skip)"] + HAIR_COLOURS).ask()
+    eyes    = _select("  Eye colour:", choices=["(skip)"] + EYE_COLOURS).ask()
+    marks   = _ask("  Distinguishing marks / tattoos / scars", default=existing.get("marks", ""))
+    last_seen_wearing = _ask("  Last seen wearing", default=existing.get("last_seen_wearing", ""))
+    source  = _ask("  Source", default="manual")
+    notes   = _ask("  Notes (optional)", default="")
 
     physical = {
         "height":             height,
@@ -498,16 +520,16 @@ def add_physical(target_name: str, meta: dict) -> dict:
 
 def add_timeline_event(target_name: str, meta: dict) -> dict:
     console.print()
-    date  = Prompt.ask("Date (YYYY-MM-DD or approximate, leave blank to go back)")
+    date  = _ask("Date (YYYY-MM-DD or approximate, leave blank to go back)")
     if not date:
         return meta
 
-    title  = Prompt.ask("Event title")
+    title  = _ask("Event title")
     if not title:
         return meta
 
-    detail = Prompt.ask("Detail / description (optional)", default="")
-    source = Prompt.ask("Source", default="manual")
+    detail = _ask("Detail / description (optional)", default="")
+    source = _ask("Source", default="manual")
 
     meta.setdefault("timeline", []).append({
         "date":   date,

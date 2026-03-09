@@ -2,6 +2,7 @@
 menus.py — TUI menus and display
 """
 
+import sys
 import questionary
 from rich.console import Console
 from rich.panel import Panel
@@ -33,6 +34,49 @@ C_WARN      = "yellow"
 C_DANGER    = "red"
 C_DIM       = "dim"
 C_ACCENT    = "bright_cyan"
+
+
+# ── Navigation helpers ───────────────────────────────────────────────────────
+# Ctrl+C anywhere = go back / cancel
+# q on any text prompt = go back
+
+BACK_SENTINEL = "__BACK__"
+
+def _select(prompt: str, choices: list, **kwargs):
+    """questionary.select with Ctrl+C → back."""
+    try:
+        result = _select(prompt, choices=choices, **kwargs)
+        return result
+    except KeyboardInterrupt:
+        return None
+
+
+def _checkbox(prompt: str, choices: list, **kwargs):
+    try:
+        return _checkbox(prompt, choices=choices, **kwargs)
+    except KeyboardInterrupt:
+        return None
+
+
+def _ask(prompt: str, default: str = "") -> str:
+    """Rich Prompt.ask with Ctrl+C or 'q' → back (returns empty string)."""
+    try:
+        val = _ask(prompt, default=default)
+        return "" if val.strip().lower() == "q" else val
+    except KeyboardInterrupt:
+        return ""
+
+
+def _confirm(prompt: str, default: bool = True) -> bool:
+    try:
+        return _confirm(prompt, default=default)
+    except KeyboardInterrupt:
+        return False
+
+
+def _hint(text: str) -> str:
+    """Append dim nav hint to a section prompt."""
+    return f"{text}  [dim](ctrl+c to go back)[/dim]"
 
 
 # ── Banner ───────────────────────────────────────────────────────────────────
@@ -273,7 +317,7 @@ def menu_main():
         )
         console.rule("[bold cyan]Main Menu[/bold cyan]")
 
-        choice = questionary.select(
+        choice = _select(
             "",
             choices=[
                 questionary.Choice("  ＋  New target",                    "new"),
@@ -284,7 +328,7 @@ def menu_main():
                 questionary.Choice("  ◎  Dashboard",                      "dashboard"),
                 questionary.Choice("  ✕  Quit",                           "quit"),
             ]
-        ).ask()
+        )
 
         if   choice == "new":           menu_new_target()
         elif choice == "open":          menu_open_target()
@@ -302,18 +346,18 @@ def menu_main():
 def menu_new_target():
     _section("New Target", C_SUCCESS)
 
-    name = Prompt.ask("[cyan]Target name[/cyan]")
+    name = _ask("[cyan]Target name[/cyan]")
     if not name:
         return
 
-    ttype = questionary.select(
+    ttype = _select(
         "Type:",
         choices=["person", "organisation", "domain", "email", "Back"]
-    ).ask()
+    )
     if not ttype or ttype == "Back":
         return
 
-    summary = Prompt.ask("Summary [dim](optional)[/dim]", default="")
+    summary = _ask("Summary [dim](optional)[/dim]", default="")
 
     meta = {
         "name": name, "type": ttype, "created": now(),
@@ -324,8 +368,8 @@ def menu_new_target():
     }
 
     if ttype == "person":
-        if Confirm.ask("Add known details now?", default=True):
-            dob = Prompt.ask("  DOB [dim](YYYY-MM-DD)[/dim]", default="")
+        if _confirm("Add known details now?", default=True):
+            dob = _ask("  DOB [dim](YYYY-MM-DD)[/dim]", default="")
             if dob:
                 meta["facts"]["DOB"] = dob
                 try:
@@ -336,23 +380,23 @@ def menu_new_target():
                     meta["facts"]["Age"] = str(age)
                     console.print(f"  [dim]Age: {age}[/dim]")
                 except ValueError:
-                    age_val = Prompt.ask("  Age", default="")
+                    age_val = _ask("  Age", default="")
                     if age_val:
                         meta["facts"]["Age"] = age_val
             else:
-                age_val = Prompt.ask("  Age [dim](optional)[/dim]", default="")
+                age_val = _ask("  Age [dim](optional)[/dim]", default="")
                 if age_val:
                     meta["facts"]["Age"] = age_val
 
             for field in ["Location", "Employer", "Phone"]:
-                val = Prompt.ask(f"  {field} [dim](optional)[/dim]", default="")
+                val = _ask(f"  {field} [dim](optional)[/dim]", default="")
                 if val:
                     meta["facts"][field] = val
 
     write_all_files(name, meta)
     console.print(f"\n  [green]✓[/green] Target [bold]{name}[/bold] created")
 
-    if Confirm.ask("\n  Add findings now?", default=True):
+    if _confirm("\n  Add findings now?", default=True):
         menu_target_detail(name, meta)
 
 
@@ -365,7 +409,7 @@ def menu_open_target():
         return
 
     names  = list_target_names()
-    choice = questionary.select("Select target:", choices=names + ["Back"]).ask()
+    choice = _select("Select target:", choices=names + ["Back"])
     if not choice or choice == "Back":
         return
 
@@ -384,7 +428,7 @@ def menu_target_detail(target_name: str, meta: dict):
         console.print()
         _target_card(meta, target_name)
 
-        choice = questionary.select(
+        choice = _select(
             "Section:",
             choices=[
                 questionary.Choice("  ◈  Identity",     "identity"),
@@ -395,7 +439,7 @@ def menu_target_detail(target_name: str, meta: dict):
                 questionary.Choice("  ▶  Show profile",  "show"),
                 questionary.Choice("  ←  Back",          "back"),
             ]
-        ).ask()
+        )
 
         if   choice == "identity":      meta = _menu_identity(target_name, meta)
         elif choice == "digital":       meta = _menu_digital(target_name, meta)
@@ -407,7 +451,7 @@ def menu_target_detail(target_name: str, meta: dict):
 
 
 def _menu_identity(target_name: str, meta: dict) -> dict:
-    choice = questionary.select(
+    choice = _select(
         "Identity:",
         choices=[
             "  Add alias / username",
@@ -415,7 +459,7 @@ def _menu_identity(target_name: str, meta: dict) -> dict:
             "  Add note",
             "  Back",
         ]
-    ).ask()
+    )
     if choice and "alias"        in choice: meta = add_alias(target_name, meta)
     elif choice and "relation"   in choice: meta = add_relationship(target_name, meta)
     elif choice and "note"       in choice: meta = add_note(target_name, meta)
@@ -423,7 +467,7 @@ def _menu_identity(target_name: str, meta: dict) -> dict:
 
 
 def _menu_digital(target_name: str, meta: dict) -> dict:
-    choice = questionary.select(
+    choice = _select(
         "Digital footprint:",
         choices=[
             "  Add email",
@@ -432,7 +476,7 @@ def _menu_digital(target_name: str, meta: dict) -> dict:
             "  Add breach",
             "  Back",
         ]
-    ).ask()
+    )
     if   choice and "email"   in choice: meta = add_email(target_name, meta)
     elif choice and "domain"  in choice: meta = add_domain(target_name, meta)
     elif choice and "social"  in choice: meta = add_social(target_name, meta)
@@ -441,7 +485,7 @@ def _menu_digital(target_name: str, meta: dict) -> dict:
 
 
 def _menu_physical(target_name: str, meta: dict) -> dict:
-    choice = questionary.select(
+    choice = _select(
         "Physical:",
         choices=[
             "  Physical description",
@@ -449,7 +493,7 @@ def _menu_physical(target_name: str, meta: dict) -> dict:
             "  Add address",
             "  Back",
         ]
-    ).ask()
+    )
     if   choice and "description" in choice: meta = add_physical(target_name, meta)
     elif choice and "vehicle"     in choice: meta = add_vehicle(target_name, meta)
     elif choice and "address"     in choice: meta = add_address(target_name, meta)
@@ -457,39 +501,39 @@ def _menu_physical(target_name: str, meta: dict) -> dict:
 
 
 def _menu_intel(target_name: str, meta: dict) -> dict:
-    choice = questionary.select(
+    choice = _select(
         "Intelligence:",
         choices=[
             "  Add timeline event",
             "  Add note",
             "  Back",
         ]
-    ).ask()
+    )
     if   choice and "timeline" in choice: meta = add_timeline_event(target_name, meta)
     elif choice and "note"     in choice: meta = add_note(target_name, meta)
     return meta
 
 
 def _menu_tools(target_name: str, meta: dict) -> dict:
-    choice = questionary.select(
+    choice = _select(
         "Tools:",
         choices=[
             "  mosint — email OSINT",
             "  theHarvester — domain recon",
             "  Back",
         ]
-    ).ask()
+    )
 
     if choice and "mosint" in choice:
         emails = [e["email"] for e in meta.get("emails", [])]
-        email  = (questionary.select("Select email:", choices=emails + ["Back"]).ask()
-                  if emails else Prompt.ask("Email to scan"))
+        email  = (_select("Select email:", choices=emails + ["Back"])
+                  if emails else _ask("Email to scan"))
         if email and email != "Back":
             meta = run_mosint(target_name, email, meta)
             write_all_files(target_name, meta)
 
     elif choice and "Harvester" in choice:
-        domain = Prompt.ask("Domain to scan")
+        domain = _ask("Domain to scan")
         if domain:
             meta = run_theharvester(target_name, domain, meta)
             write_all_files(target_name, meta)
@@ -590,7 +634,7 @@ def menu_run_tools():
         return
 
     names  = list_target_names()
-    choice = questionary.select("Select target:", choices=names + ["Back"]).ask()
+    choice = _select("Select target:", choices=names + ["Back"])
     if not choice or choice == "Back":
         return
 
@@ -615,14 +659,14 @@ def menu_cases():
         cases      = list_cases()
         case_count = f"[dim]({len(cases)})[/dim]"
 
-        choice = questionary.select(
+        choice = _select(
             "",
             choices=[
                 questionary.Choice(f"  ＋  New case    {case_count}", "new"),
                 questionary.Choice( "  ▶  Open case",                "open"),
                 questionary.Choice( "  ←  Back",                     "back"),
             ]
-        ).ask()
+        )
 
         if not choice or choice == "back": break
         elif choice == "new":  _menu_new_case()
@@ -637,22 +681,22 @@ def _menu_new_case():
 
     _section("New Case", C_SUCCESS)
 
-    name = Prompt.ask("[cyan]Case name[/cyan]")
+    name = _ask("[cyan]Case name[/cyan]")
     if not name:
         return
 
-    status   = questionary.select("Status:", choices=CASE_STATUSES).ask()
+    status   = _select("Status:", choices=CASE_STATUSES)
     if not status:
         return
 
-    summary  = Prompt.ask("Summary", default="")
-    tags_raw = Prompt.ask("Tags [dim](comma separated)[/dim]", default="")
+    summary  = _ask("Summary", default="")
+    tags_raw = _ask("Tags [dim](comma separated)[/dim]", default="")
     tags     = [t.strip() for t in tags_raw.split(",") if t.strip()]
     assigned = []
 
     all_names = list_target_names()
-    if all_names and Confirm.ask("Assign targets?", default=True):
-        selected = questionary.checkbox("Select targets:", choices=all_names).ask()
+    if all_names and _confirm("Assign targets?", default=True):
+        selected = _checkbox("Select targets:", choices=all_names)
         if selected:
             assigned = selected
 
@@ -680,7 +724,7 @@ def _menu_open_case():
         return
 
     names  = list_case_names()
-    choice = questionary.select("Select case:", choices=names + ["Back"]).ask()
+    choice = _select("Select case:", choices=names + ["Back"])
     if not choice or choice == "Back":
         return
 
@@ -700,7 +744,7 @@ def _menu_open_case():
         )
         console.print()
 
-        action = questionary.select(
+        action = _select(
             "",
             choices=[
                 "  ＋  Add timeline event",
@@ -710,16 +754,16 @@ def _menu_open_case():
                 "  ▶  View case file",
                 "  ←  Back",
             ]
-        ).ask()
+        )
 
         if not action or "Back" in action:
             break
         elif "timeline" in action:
-            date   = Prompt.ask("Date [dim](YYYY-MM-DD)[/dim]")
-            title  = Prompt.ask("Event")
-            detail = Prompt.ask("Detail", default="")
-            target = Prompt.ask("Related target [dim](optional)[/dim]", default="")
-            source = Prompt.ask("Source", default="manual")
+            date   = _ask("Date [dim](YYYY-MM-DD)[/dim]")
+            title  = _ask("Event")
+            detail = _ask("Detail", default="")
+            target = _ask("Related target [dim](optional)[/dim]", default="")
+            source = _ask("Source", default="manual")
             if date and title:
                 meta.setdefault("timeline",[]).append({
                     "date":date,"title":title,"detail":detail,
@@ -735,19 +779,19 @@ def _menu_open_case():
             if not available:
                 console.print("[dim]  All targets already assigned.[/dim]")
             else:
-                selected = questionary.checkbox("Select targets:", choices=available).ask()
+                selected = _checkbox("Select targets:", choices=available)
                 if selected:
                     meta.setdefault("targets",[]).extend(selected)
                     write_case_files(meta["name"], meta)
                     console.print(f"  [green]✓[/green] Targets assigned")
         elif "status" in action:
-            new_status = questionary.select("Status:", choices=CASE_STATUSES).ask()
+            new_status = _select("Status:", choices=CASE_STATUSES)
             if new_status:
                 meta["status"] = new_status
                 write_case_files(meta["name"], meta)
                 console.print(f"  [green]✓[/green] Status → {new_status}")
         elif "notes" in action:
-            meta["notes"] = Prompt.ask("Notes", default=meta.get("notes",""))
+            meta["notes"] = _ask("Notes", default=meta.get("notes",""))
             write_case_files(meta["name"], meta)
             console.print(f"  [green]✓[/green] Notes saved")
         elif "View" in action:
