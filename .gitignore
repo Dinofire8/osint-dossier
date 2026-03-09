@@ -1,0 +1,6 @@
+
+# Generated at runtime
+network.canvas
+
+# Python
+modules/__pycache__/
