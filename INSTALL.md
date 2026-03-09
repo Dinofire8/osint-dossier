@@ -2,19 +2,21 @@
 
 ## Python Dependencies
 
+Clone the repo first, then install all Python dependencies in one command:
+
 ### Arch / Omarchy
 ```bash
-pip install rich questionary --break-system-packages
+pip install -r requirements.txt --break-system-packages
 ```
 
 ### Debian / Ubuntu
 ```bash
-pip install rich questionary
+pip install -r requirements.txt
 ```
 
 ### macOS
 ```bash
-pip3 install rich questionary
+pip3 install -r requirements.txt
 ```
 
 ---

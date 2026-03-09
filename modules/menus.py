@@ -45,7 +45,6 @@ def show_findings(target_name: str, meta: dict):
         ("Domains",       meta.get("domains", []),       ["domain", "type", "source"]),
         ("Social",        meta.get("social", []),        ["platform", "username", "url"]),
         ("Breaches",      meta.get("breaches", []),      ["name", "date", "data_types"]),
-        ("Relationships", meta.get("relationships", []), ["target", "type", "notes"]),
     ]
 
     for title, items, fields in sections:
@@ -57,6 +56,30 @@ def show_findings(target_name: str, meta: dict):
                 t.add_row(*[str(item.get(f, "")) for f in fields])
             console.print(t)
             console.print()
+
+    # Relationships — separate handling due to nested person structure
+    rels = meta.get("relationships", [])
+    if rels:
+        t = Table(title="Relationships", show_header=True, header_style="bold cyan")
+        t.add_column("Name")
+        t.add_column("Relationship")
+        t.add_column("Age")
+        t.add_column("Location")
+        t.add_column("Email")
+        for r in rels:
+            p = r.get("person", {})
+            facts = p.get("facts", {})
+            emails = p.get("emails", [])
+            email_str = emails[0]["email"] if emails else ""
+            t.add_row(
+                p.get("name", "?"),
+                r.get("type", "?"),
+                facts.get("Age", ""),
+                facts.get("Location", ""),
+                email_str,
+            )
+        console.print(t)
+        console.print()
 
     notes = meta.get("notes", [])
     if notes:
@@ -274,7 +297,11 @@ def menu_relationships():
             found_any = True
             console.print(f"\n[bold]{meta.get('name', t)}[/bold]")
             for r in rels:
-                console.print(f"  -- [cyan]{r['target']}[/cyan] [dim]({r['type']})[/dim]")
+                p = r.get("person", {})
+                name = p.get("name", "?")
+                facts = p.get("facts", {})
+                location = f" — {facts['Location']}" if facts.get("Location") else ""
+                console.print(f"  -- [cyan]{name}[/cyan] [dim]({r.get('type','?')}){location}[/dim]")
 
     if not found_any:
         console.print("[dim]No relationships recorded yet.[/dim]")
