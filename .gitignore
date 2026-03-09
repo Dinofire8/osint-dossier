@@ -4,3 +4,5 @@ network.canvas
 
 # Python
 modules/__pycache__/
+INDEX.md
+targets/
