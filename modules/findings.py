@@ -228,7 +228,6 @@ def add_relationship(target_name: str, meta: dict) -> dict:
 
         console.print(f"\n[dim]--- What do you know about {linked_name}? (leave blank to skip) ---[/dim]\n")
 
-        # DOB / Age
         dob = Prompt.ask("  Date of birth (YYYY-MM-DD)", default="")
         if dob:
             person["facts"]["DOB"] = dob
@@ -288,24 +287,59 @@ def add_relationship(target_name: str, meta: dict) -> dict:
             "added": now()
         })
 
-    else:
-        # Link to existing sub-target — find them in relationships or top-level
-        notes = Prompt.ask("Notes about this relationship (optional)", default="")
-        meta.setdefault("relationships", []).append({
-            "type": rel_type,
-            "person": {
-                "name": selection,
-                "relationship": rel_type,
-                "facts": {},
-                "emails": [],
-                "social": [],
-                "notes": notes,
-            },
-            "added": now()
-        })
+        # No back-link for brand new people — they don't have a target file yet
+        write_all_files(target_name, meta)
+        console.print(f"  [green]✓[/green] Relationship added")
 
-    write_all_files(target_name, meta)
-    console.print(f"[green]Relationship added[/green]")
+    else:
+        # ── Link to existing target — write back-link both ways ──────────────
+        notes = Prompt.ask("Notes about this relationship (optional)", default="")
+
+        # Load the other target's full meta so we can snapshot their details
+        slug_map    = name_to_slug_map()
+        linked_slug = slug_map.get(selection)
+        other_meta  = load_meta(linked_slug) if linked_slug else {}
+
+        def _person_snapshot(name: str, m: dict, rel: str, note: str) -> dict:
+            return {
+                "name":         name,
+                "relationship": rel,
+                "facts":        m.get("facts", {}),
+                "emails":       m.get("emails", []),
+                "social":       m.get("social", []),
+                "notes":        note,
+            }
+
+        # Add other person → current target
+        meta.setdefault("relationships", []).append({
+            "type":   rel_type,
+            "person": _person_snapshot(selection, other_meta, rel_type, notes),
+            "added":  now()
+        })
+        write_all_files(target_name, meta)
+
+        # Write back-link: current target → other target
+        if linked_slug and linked_slug in list_targets():
+            already_linked = any(
+                r.get("person", {}).get("name") == current_name
+                for r in other_meta.get("relationships", [])
+            )
+            if not already_linked:
+                other_meta.setdefault("relationships", []).append({
+                    "type":   rel_type,
+                    "person": _person_snapshot(
+                        current_name, meta, rel_type,
+                        f"Auto-linked from {current_name}"
+                    ),
+                    "added":  now()
+                })
+                write_all_files(linked_slug, other_meta)
+                console.print(f"  [green]✓[/green] Linked {current_name} ↔ {selection}")
+            else:
+                console.print(f"  [green]✓[/green] Relationship added (back-link already exists)")
+        else:
+            console.print(f"  [green]✓[/green] Relationship added")
+
     return meta
 
 
@@ -487,3 +521,41 @@ def add_timeline_event(target_name: str, meta: dict) -> dict:
     write_all_files(target_name, meta)
     console.print("[green]Timeline event added[/green]")
     return meta
+
+
+def sync_all_relationships():
+    """
+    Walk every target and refresh relationship person snapshots
+    so facts/emails reflect current target data.
+    Call this once to repair any stale back-links.
+    """
+    from modules.meta import list_targets, load_meta
+    from modules.markdown import write_all_files as _write
+
+    targets  = list_targets()
+    slug_map = {load_meta(t).get("name", t): t for t in targets}
+    updated  = 0
+
+    for t in targets:
+        meta    = load_meta(t)
+        changed = False
+        for r in meta.get("relationships", []):
+            p    = r.get("person", {})
+            name = p.get("name")
+            if not name:
+                continue
+            linked_slug = slug_map.get(name)
+            if not linked_slug:
+                continue
+            linked_meta = load_meta(linked_slug)
+            new_facts  = linked_meta.get("facts",  {})
+            new_emails = linked_meta.get("emails", [])
+            if p.get("facts") != new_facts or p.get("emails") != new_emails:
+                p["facts"]  = new_facts
+                p["emails"] = new_emails
+                changed = True
+        if changed:
+            _write(t, meta)
+            updated += 1
+
+    return updated

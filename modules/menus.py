@@ -20,6 +20,7 @@ from modules.findings import (
     add_breach, add_relationship, add_note,
     add_alias, add_address, add_vehicle,
     add_physical, add_timeline_event,
+    sync_all_relationships,
 )
 from modules.tools import run_theharvester, run_mosint
 
@@ -254,12 +255,17 @@ def show_findings(target_name: str, meta: dict):
 # ── Main menu ────────────────────────────────────────────────────────────────
 
 def menu_main():
+    # Silently sync relationship snapshots on every launch
+    try:
+        sync_all_relationships()
+    except Exception:
+        pass
+
     while True:
         targets = list_targets()
         from modules.cases import list_cases
         cases   = list_cases()
 
-        # Status bar
         console.print(
             f"\n  [dim]targets:[/dim] [cyan]{len(targets)}[/cyan]"
             f"  [dim]cases:[/dim] [cyan]{len(cases)}[/cyan]"
