@@ -61,7 +61,7 @@ def _checkbox(prompt: str, choices: list, **kwargs):
 def _ask(prompt: str, default: str = "") -> str:
     """Rich Prompt.ask with Ctrl+C or 'q' → back (returns empty string)."""
     try:
-        val = _ask(prompt, default=default)
+        val = Prompt.ask(prompt, default=default)
         return "" if val.strip().lower() == "q" else val
     except KeyboardInterrupt:
         return ""
@@ -69,7 +69,7 @@ def _ask(prompt: str, default: str = "") -> str:
 
 def _confirm(prompt: str, default: bool = True) -> bool:
     try:
-        return _confirm(prompt, default=default)
+        return Confirm.ask(prompt, default=default)
     except KeyboardInterrupt:
         return False
 

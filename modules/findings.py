@@ -28,14 +28,14 @@ def _select(prompt, choices, **kw):
 
 def _ask(prompt, default=""):
     try:
-        val = _ask(prompt, default=default)
+        val = Prompt.ask(prompt, default=default)
         return "" if val.strip().lower() == "q" else val
     except KeyboardInterrupt:
         return ""
 
 def _confirm(prompt, default=True):
     try:
-        return _confirm(prompt, default=default)
+        return Confirm.ask(prompt, default=default)
     except KeyboardInterrupt:
         return False
 
