@@ -15,7 +15,9 @@ from modules.meta import list_targets, list_target_names, load_meta
 from modules.markdown import write_all_files
 from modules.findings import (
     add_email, add_domain, add_social,
-    add_breach, add_relationship, add_note
+    add_breach, add_relationship, add_note,
+    add_alias, add_address, add_vehicle,
+    add_physical, add_timeline_event,
 )
 from modules.tools import run_theharvester, run_mosint
 
@@ -99,12 +101,13 @@ def menu_main():
         choice = questionary.select(
             "What would you like to do?",
             choices=[
-                questionary.Choice("New target", "new"),
+                questionary.Choice("New target",              "new"),
                 questionary.Choice(f"Open target  {target_count}", "open"),
-                questionary.Choice("View all relationships", "relationships"),
-                questionary.Choice("Run tools on target", "tools"),
-                questionary.Choice("Summary dashboard", "dashboard"),
-                questionary.Choice("Quit", "quit"),
+                questionary.Choice("Cases / operations",      "cases"),
+                questionary.Choice("View all relationships",  "relationships"),
+                questionary.Choice("Run tools on target",     "tools"),
+                questionary.Choice("Summary dashboard",       "dashboard"),
+                questionary.Choice("Quit",                    "quit"),
             ]
         ).ask()
 
@@ -112,6 +115,8 @@ def menu_main():
             menu_new_target()
         elif choice == "open":
             menu_open_target()
+        elif choice == "cases":
+            menu_cases()
         elif choice == "relationships":
             menu_relationships()
         elif choice == "tools":
@@ -232,16 +237,21 @@ def menu_target_detail(target_name: str, meta: dict):
         choice = questionary.select(
             "What would you like to add/edit?",
             choices=[
-                questionary.Choice("Add email", "email"),
-                questionary.Choice("Add domain/subdomain", "domain"),
-                questionary.Choice("Add social media profile", "social"),
-                questionary.Choice("Add breach", "breach"),
-                questionary.Choice("Add relationship", "relationship"),
-                questionary.Choice("Add note", "note"),
-                questionary.Choice("Run theHarvester", "harvester"),
-                questionary.Choice("Run mosint on email", "mosint"),
-                questionary.Choice("Show all findings", "show"),
-                questionary.Choice("Back", "back"),
+                questionary.Choice("Add email",                   "email"),
+                questionary.Choice("Add domain/subdomain",        "domain"),
+                questionary.Choice("Add social media profile",    "social"),
+                questionary.Choice("Add alias / username",        "alias"),
+                questionary.Choice("Add address",                 "address"),
+                questionary.Choice("Add vehicle",                 "vehicle"),
+                questionary.Choice("Physical description",        "physical"),
+                questionary.Choice("Add timeline event",          "timeline"),
+                questionary.Choice("Add breach",                  "breach"),
+                questionary.Choice("Add relationship",            "relationship"),
+                questionary.Choice("Add note",                    "note"),
+                questionary.Choice("Run theHarvester",            "harvester"),
+                questionary.Choice("Run mosint on email",         "mosint"),
+                questionary.Choice("Show all findings",           "show"),
+                questionary.Choice("Back",                        "back"),
             ]
         ).ask()
 
@@ -251,6 +261,16 @@ def menu_target_detail(target_name: str, meta: dict):
             meta = add_domain(target_name, meta)
         elif choice == "social":
             meta = add_social(target_name, meta)
+        elif choice == "alias":
+            meta = add_alias(target_name, meta)
+        elif choice == "address":
+            meta = add_address(target_name, meta)
+        elif choice == "vehicle":
+            meta = add_vehicle(target_name, meta)
+        elif choice == "physical":
+            meta = add_physical(target_name, meta)
+        elif choice == "timeline":
+            meta = add_timeline_event(target_name, meta)
         elif choice == "breach":
             meta = add_breach(target_name, meta)
         elif choice == "relationship":
@@ -320,10 +340,13 @@ def menu_dashboard():
     t.add_column("Target")
     t.add_column("Type")
     t.add_column("Emails",        justify="right")
-    t.add_column("Domains",       justify="right")
     t.add_column("Social",        justify="right")
+    t.add_column("Aliases",       justify="right")
+    t.add_column("Addresses",     justify="right")
+    t.add_column("Vehicles",      justify="right")
     t.add_column("Breaches",      justify="right")
     t.add_column("Relationships", justify="right")
+    t.add_column("Events",        justify="right")
 
     for target in targets:
         meta = load_meta(target)
@@ -331,10 +354,13 @@ def menu_dashboard():
             meta.get("name", target),
             meta.get("type", "?"),
             str(len(meta.get("emails", []))),
-            str(len(meta.get("domains", []))),
             str(len(meta.get("social", []))),
+            str(len(meta.get("aliases", []))),
+            str(len(meta.get("addresses", []))),
+            str(len(meta.get("vehicles", []))),
             str(len(meta.get("breaches", []))),
             str(len(meta.get("relationships", []))),
+            str(len(meta.get("timeline", []))),
         )
 
     console.print(t)
@@ -389,3 +415,172 @@ def menu_run_tools():
         if email and email != "Back":
             meta = run_mosint(target_slug, email, meta)
             write_all_files(target_slug, meta)
+
+
+def menu_cases():
+    from modules.cases import (
+        list_cases, list_case_names, load_case_meta,
+        write_case_files, case_name_to_slug_map
+    )
+    from modules.config import CASE_STATUSES
+    from modules.helpers import now
+
+    while True:
+        console.print()
+        console.rule("[bold cyan]Cases & Operations[/bold cyan]")
+
+        cases = list_cases()
+        case_count = f"({len(cases)} cases)"
+
+        choice = questionary.select(
+            "Cases menu:",
+            choices=[
+                questionary.Choice("New case / operation",        "new"),
+                questionary.Choice(f"Open case  {case_count}",   "open"),
+                questionary.Choice("Back",                        "back"),
+            ]
+        ).ask()
+
+        if not choice or choice == "back":
+            break
+        elif choice == "new":
+            _menu_new_case()
+        elif choice == "open":
+            _menu_open_case()
+
+
+def _menu_new_case():
+    from modules.cases import write_case_files
+    from modules.config import CASE_STATUSES
+    from modules.helpers import now
+    from modules.meta import list_target_names, list_targets, load_meta
+
+    console.print()
+    console.rule("[bold green]New Case[/bold green]")
+
+    name = Prompt.ask("Case name / operation name (leave blank to go back)")
+    if not name:
+        return
+
+    status = questionary.select("Status:", choices=CASE_STATUSES).ask()
+    if not status:
+        return
+
+    summary = Prompt.ask("Brief summary", default="")
+    tags_raw = Prompt.ask("Tags (comma separated, optional)", default="")
+    tags = [t.strip() for t in tags_raw.split(",") if t.strip()]
+
+    # Assign targets
+    all_names = list_target_names()
+    assigned = []
+    if all_names:
+        if Confirm.ask("Assign targets to this case?", default=True):
+            selected = questionary.checkbox("Select targets:", choices=all_names).ask()
+            if selected:
+                assigned = selected
+
+    case_meta = {
+        "name":     name,
+        "status":   status,
+        "created":  now(),
+        "summary":  summary,
+        "tags":     tags,
+        "targets":  assigned,
+        "timeline": [],
+        "notes":    "",
+    }
+
+    write_case_files(name, case_meta)
+    console.print(f"[green]Case '{name}' created[/green]")
+
+
+def _menu_open_case():
+    from modules.cases import (
+        list_cases, list_case_names, load_case_meta,
+        write_case_files, case_name_to_slug_map
+    )
+    from modules.config import CASE_STATUSES
+    from modules.helpers import now, case_dir
+    from modules.meta import list_target_names
+
+    cases = list_cases()
+    if not cases:
+        console.print("[yellow]No cases yet.[/yellow]")
+        return
+
+    names = list_case_names()
+    choice = questionary.select("Select case:", choices=names + ["Back"]).ask()
+    if not choice or choice == "Back":
+        return
+
+    slug_map  = case_name_to_slug_map()
+    case_slug = slug_map.get(choice, choice)
+    meta      = load_case_meta(case_slug)
+
+    while True:
+        console.print()
+        console.rule(f"[bold cyan]Case: {meta.get('name', case_slug)}[/bold cyan]")
+        console.print(f"  Status:  {meta.get('status','?')}")
+        console.print(f"  Targets: {len(meta.get('targets', []))}")
+        console.print(f"  Events:  {len(meta.get('timeline', []))}")
+        console.print()
+
+        action = questionary.select(
+            "What would you like to do?",
+            choices=[
+                "Add timeline event",
+                "Assign target",
+                "Change status",
+                "Edit notes",
+                "View case",
+                "Back",
+            ]
+        ).ask()
+
+        if not action or action == "Back":
+            break
+
+        elif action == "Add timeline event":
+            date   = Prompt.ask("Date (YYYY-MM-DD)")
+            title  = Prompt.ask("Event title")
+            detail = Prompt.ask("Detail", default="")
+            target = Prompt.ask("Related target (optional)", default="")
+            source = Prompt.ask("Source", default="manual")
+            if date and title:
+                meta.setdefault("timeline", []).append({
+                    "date": date, "title": title,
+                    "detail": detail, "target": target,
+                    "source": source, "added": now(),
+                })
+                meta["timeline"].sort(key=lambda e: e.get("date", ""))
+                write_case_files(meta["name"], meta)
+                console.print("[green]Event added[/green]")
+
+        elif action == "Assign target":
+            all_names = list_target_names()
+            current   = set(meta.get("targets", []))
+            available = [n for n in all_names if n not in current]
+            if not available:
+                console.print("[dim]All targets already assigned.[/dim]")
+            else:
+                selected = questionary.checkbox("Select targets to add:", choices=available).ask()
+                if selected:
+                    meta.setdefault("targets", []).extend(selected)
+                    write_case_files(meta["name"], meta)
+                    console.print("[green]Targets assigned[/green]")
+
+        elif action == "Change status":
+            new_status = questionary.select("New status:", choices=CASE_STATUSES).ask()
+            if new_status:
+                meta["status"] = new_status
+                write_case_files(meta["name"], meta)
+                console.print(f"[green]Status updated to {new_status}[/green]")
+
+        elif action == "Edit notes":
+            meta["notes"] = Prompt.ask("Notes", default=meta.get("notes", ""))
+            write_case_files(meta["name"], meta)
+            console.print("[green]Notes saved[/green]")
+
+        elif action == "View case":
+            idx = case_dir(meta["name"]) / "index.md"
+            console.print(f"\n[dim]{idx.read_text()}[/dim]")

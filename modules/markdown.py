@@ -19,6 +19,10 @@ def build_index_md(target_name: str, meta: dict) -> str:
         f"- [[{s}/emails|Emails]]",
         f"- [[{s}/domains|Domains]]",
         f"- [[{s}/social|Social Media]]",
+        f"- [[{s}/aliases|Aliases & Usernames]]",
+        f"- [[{s}/addresses|Known Addresses]]",
+        f"- [[{s}/physical|Physical Description & Vehicles]]",
+        f"- [[{s}/timeline|Timeline]]",
         f"- [[{s}/breaches|Breaches]]",
         f"- [[{s}/notes|Notes]]",
         f"- [[{s}/relationships|Relationships]]",
@@ -219,6 +223,126 @@ def build_relationships_md(target_name: str, meta: dict) -> str:
     return "\n".join(lines)
 
 
+def build_aliases_md(target_name: str, meta: dict) -> str:
+    lines = [
+        header(f"{target_name} — Aliases & Usernames", meta),
+        f"**Target:** {wikilink(target_name)}",
+        "",
+        "## Known Aliases",
+        "",
+        "| Alias | Context | Platform | Confidence | Source |",
+        "|-------|---------|----------|------------|--------|",
+    ]
+    for a in meta.get("aliases", []):
+        url = f"[link]({a['url']})" if a.get("url") else ""
+        alias_str = f"[{a['alias']}]({a['url']})" if a.get("url") else a["alias"]
+        lines.append(
+            f"| `{alias_str}` | {a.get('context','?')} | {a.get('platform','')} | {a.get('confidence','?')} | {a.get('source','?')} |"
+        )
+    if not meta.get("aliases"):
+        lines.append("_No aliases recorded yet._")
+    lines += ["", f"- {wikilink(target_name)}"]
+    return "\n".join(lines)
+
+
+def build_addresses_md(target_name: str, meta: dict) -> str:
+    lines = [
+        header(f"{target_name} — Known Addresses", meta),
+        f"**Target:** {wikilink(target_name)}",
+        "",
+        "## Address History",
+        "",
+    ]
+    addrs = meta.get("addresses", [])
+    if addrs:
+        for a in addrs:
+            lines += [
+                f"### {a.get('type','?').title()} — {a['address']}",
+                f"- **Period:** {a.get('date_from','?')} → {a.get('date_to','?')}",
+                f"- **Confidence:** {a.get('confidence','?')}",
+                f"- **Source:** {a.get('source','?')}",
+            ]
+            if a.get("notes"):
+                lines.append(f"- **Notes:** {a['notes']}")
+            lines.append("")
+    else:
+        lines.append("_No addresses recorded yet._")
+    lines += ["", f"- {wikilink(target_name)}"]
+    return "\n".join(lines)
+
+
+def build_physical_md(target_name: str, meta: dict) -> str:
+    lines = [
+        header(f"{target_name} — Physical Description", meta),
+        f"**Target:** {wikilink(target_name)}",
+        "",
+        "## Physical Description",
+        "",
+    ]
+    p = meta.get("physical", {})
+    if p:
+        field_labels = [
+            ("height", "Height"), ("build", "Build"), ("hair", "Hair"),
+            ("eyes", "Eyes"), ("marks", "Distinguishing Marks"),
+            ("last_seen_wearing", "Last Seen Wearing"),
+            ("source", "Source"), ("notes", "Notes"),
+        ]
+        for key, label in field_labels:
+            if p.get(key):
+                lines.append(f"- **{label}:** {p[key]}")
+        lines += ["", f"_Updated: {p.get('updated', '?')}_"]
+    else:
+        lines.append("_No physical description recorded yet._")
+
+    vehicles = meta.get("vehicles", [])
+    lines += ["", "## Vehicles", ""]
+    if vehicles:
+        for v in vehicles:
+            plate = v.get("plate", "?")
+            desc  = " ".join(filter(None, [v.get("year"), v.get("colour"), v.get("make"), v.get("model")]))
+            lines += [
+                f"### {plate} — {desc}",
+                f"- **Type:** {v.get('type','?')}",
+                f"- **Registered to:** {v.get('registered_to') or 'Unknown'}",
+                f"- **Confidence:** {v.get('confidence','?')}",
+                f"- **Source:** {v.get('source','?')}",
+            ]
+            if v.get("notes"):
+                lines.append(f"- **Notes:** {v['notes']}")
+            lines.append("")
+    else:
+        lines.append("_No vehicles recorded yet._")
+
+    lines += ["", f"- {wikilink(target_name)}"]
+    return "\n".join(lines)
+
+
+def build_timeline_md(target_name: str, meta: dict) -> str:
+    lines = [
+        header(f"{target_name} — Timeline", meta),
+        f"**Target:** {wikilink(target_name)}",
+        "",
+        "## Event Timeline",
+        "",
+    ]
+    events = sorted(meta.get("timeline", []), key=lambda e: e.get("date", ""))
+    if events:
+        for e in events:
+            lines += [
+                f"### {e['date']} — {e['title']}",
+                "",
+            ]
+            if e.get("detail"):
+                lines.append(f"{e['detail']}")
+                lines.append("")
+            lines.append(f"_Source: {e.get('source','?')} — Logged: {e.get('added','?')}_")
+            lines.append("")
+    else:
+        lines.append("_No events logged yet._")
+    lines += ["", f"- {wikilink(target_name)}"]
+    return "\n".join(lines)
+
+
 def write_all_files(target_name: str, meta: dict):
     """Write all markdown files and metadata for a target."""
     d = target_dir(target_name)
@@ -233,6 +357,10 @@ def write_all_files(target_name: str, meta: dict):
         "breaches.md":      build_breaches_md(target_name, meta),
         "notes.md":         build_notes_md(target_name, meta),
         "relationships.md": build_relationships_md(target_name, meta),
+        "aliases.md":       build_aliases_md(target_name, meta),
+        "addresses.md":     build_addresses_md(target_name, meta),
+        "physical.md":      build_physical_md(target_name, meta),
+        "timeline.md":      build_timeline_md(target_name, meta),
     }
 
     for filename, content in files.items():

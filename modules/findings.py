@@ -6,7 +6,11 @@ import questionary
 from rich.console import Console
 from rich.prompt import Prompt, Confirm
 
-from modules.config import RELATIONSHIP_TYPES, SOCIAL_PLATFORMS
+from modules.config import (
+    RELATIONSHIP_TYPES, SOCIAL_PLATFORMS, ALIAS_CONTEXTS,
+    ADDRESS_TYPES, CONFIDENCE_LEVELS, VEHICLE_TYPES,
+    BUILD_TYPES, HAIR_COLOURS, EYE_COLOURS,
+)
 from modules.helpers import now, slug
 from modules.meta import list_targets, list_target_names, load_meta, name_to_slug_map
 from modules.markdown import write_all_files
@@ -317,4 +321,169 @@ def add_note(target_name: str, meta: dict) -> dict:
     })
     write_all_files(target_name, meta)
     console.print("[green]Note added[/green]")
+    return meta
+
+
+def add_alias(target_name: str, meta: dict) -> dict:
+    console.print()
+    alias = Prompt.ask("Alias / username (leave blank to go back)")
+    if not alias:
+        return meta
+
+    context = questionary.select("Context:", choices=ALIAS_CONTEXTS).ask()
+    if not context:
+        return meta
+
+    platform = Prompt.ask("Platform or site (optional)", default="")
+    url = Prompt.ask("URL or profile link (optional)", default="")
+    confidence = questionary.select("Confidence:", choices=CONFIDENCE_LEVELS).ask()
+    if not confidence:
+        return meta
+    source = Prompt.ask("Source", default="manual")
+    notes = Prompt.ask("Notes (optional)", default="")
+
+    meta.setdefault("aliases", []).append({
+        "alias": alias,
+        "context": context,
+        "platform": platform,
+        "url": url,
+        "confidence": confidence,
+        "source": source,
+        "notes": notes,
+        "added": now(),
+    })
+    write_all_files(target_name, meta)
+    console.print("[green]Alias added[/green]")
+    return meta
+
+
+def add_address(target_name: str, meta: dict) -> dict:
+    console.print()
+    address = Prompt.ask("Address (leave blank to go back)")
+    if not address:
+        return meta
+
+    addr_type = questionary.select("Type:", choices=ADDRESS_TYPES).ask()
+    if not addr_type:
+        return meta
+
+    date_from = Prompt.ask("Date from (YYYY-MM or approximate)", default="")
+    date_to   = Prompt.ask("Date to (leave blank if current)", default="")
+    confidence = questionary.select("Confidence:", choices=CONFIDENCE_LEVELS).ask()
+    if not confidence:
+        return meta
+    source = Prompt.ask("Source", default="manual")
+    notes  = Prompt.ask("Notes (optional)", default="")
+
+    meta.setdefault("addresses", []).append({
+        "address":    address,
+        "type":       addr_type,
+        "date_from":  date_from,
+        "date_to":    date_to or "present",
+        "confidence": confidence,
+        "source":     source,
+        "notes":      notes,
+        "added":      now(),
+    })
+    write_all_files(target_name, meta)
+    console.print("[green]Address added[/green]")
+    return meta
+
+
+def add_vehicle(target_name: str, meta: dict) -> dict:
+    console.print()
+    plate = Prompt.ask("Plate / registration (leave blank to go back)")
+    if not plate:
+        return meta
+
+    vtype = questionary.select("Vehicle type:", choices=VEHICLE_TYPES).ask()
+    if not vtype:
+        return meta
+
+    make  = Prompt.ask("Make (e.g. Ford)", default="")
+    model = Prompt.ask("Model (e.g. Focus)", default="")
+    year  = Prompt.ask("Year", default="")
+    colour = Prompt.ask("Colour", default="")
+    registered_to = Prompt.ask("Registered to (if known)", default="")
+    confidence = questionary.select("Confidence:", choices=CONFIDENCE_LEVELS).ask()
+    if not confidence:
+        return meta
+    source = Prompt.ask("Source", default="manual")
+    notes  = Prompt.ask("Notes (optional)", default="")
+
+    meta.setdefault("vehicles", []).append({
+        "plate":           plate,
+        "type":            vtype,
+        "make":            make,
+        "model":           model,
+        "year":            year,
+        "colour":          colour,
+        "registered_to":   registered_to,
+        "confidence":      confidence,
+        "source":          source,
+        "notes":           notes,
+        "added":           now(),
+    })
+    write_all_files(target_name, meta)
+    console.print("[green]Vehicle added[/green]")
+    return meta
+
+
+def add_physical(target_name: str, meta: dict) -> dict:
+    console.print()
+    console.print("[dim]--- Physical Description (leave blank to skip any field) ---[/dim]\n")
+
+    existing = meta.get("physical", {})
+
+    height  = Prompt.ask("  Height (e.g. 6ft 1in / 185cm)", default=existing.get("height", ""))
+    build   = questionary.select("  Build:", choices=["(skip)"] + BUILD_TYPES).ask()
+    hair    = questionary.select("  Hair colour:", choices=["(skip)"] + HAIR_COLOURS).ask()
+    eyes    = questionary.select("  Eye colour:", choices=["(skip)"] + EYE_COLOURS).ask()
+    marks   = Prompt.ask("  Distinguishing marks / tattoos / scars", default=existing.get("marks", ""))
+    last_seen_wearing = Prompt.ask("  Last seen wearing", default=existing.get("last_seen_wearing", ""))
+    source  = Prompt.ask("  Source", default="manual")
+    notes   = Prompt.ask("  Notes (optional)", default="")
+
+    physical = {
+        "height":             height,
+        "build":              build if build != "(skip)" else existing.get("build", ""),
+        "hair":               hair  if hair  != "(skip)" else existing.get("hair", ""),
+        "eyes":               eyes  if eyes  != "(skip)" else existing.get("eyes", ""),
+        "marks":              marks,
+        "last_seen_wearing":  last_seen_wearing,
+        "source":             source,
+        "notes":              notes,
+        "updated":            now(),
+    }
+    # Remove empty fields
+    meta["physical"] = {k: v for k, v in physical.items() if v}
+    write_all_files(target_name, meta)
+    console.print("[green]Physical description saved[/green]")
+    return meta
+
+
+def add_timeline_event(target_name: str, meta: dict) -> dict:
+    console.print()
+    date  = Prompt.ask("Date (YYYY-MM-DD or approximate, leave blank to go back)")
+    if not date:
+        return meta
+
+    title  = Prompt.ask("Event title")
+    if not title:
+        return meta
+
+    detail = Prompt.ask("Detail / description (optional)", default="")
+    source = Prompt.ask("Source", default="manual")
+
+    meta.setdefault("timeline", []).append({
+        "date":   date,
+        "title":  title,
+        "detail": detail,
+        "source": source,
+        "added":  now(),
+    })
+    # Keep timeline sorted
+    meta["timeline"].sort(key=lambda e: e.get("date", ""))
+    write_all_files(target_name, meta)
+    console.print("[green]Timeline event added[/green]")
     return meta
