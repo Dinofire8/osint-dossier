@@ -379,6 +379,8 @@ def menu_open_target():
 
 def menu_target_detail(target_name: str, meta: dict):
     while True:
+        # Always reload from disk so we see latest data
+        meta = load_meta(target_name)
         console.print()
         _target_card(meta, target_name)
 
