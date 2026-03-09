@@ -271,12 +271,12 @@ def run_mosint(target_name: str, email: str, meta: dict) -> dict:
                         if platform.lower() not in existing_platforms:
                             meta.setdefault("social", []).append({
                                 "platform": platform,
-                                "username": email.split("@")[0],
+                                "username": "",
                                 "url": "",
-                                "notes": "Found via mosint",
+                                "notes": f"Account exists for {email} (confirmed by mosint — username unknown)",
                                 "added": now()
                             })
-                            added.append(f"social: {platform}")
+                            added.append(f"social: {platform} (account exists)")
 
                 # IP info from ipapi — save as note
                 ipapi = data.get("ipapi") or {}
