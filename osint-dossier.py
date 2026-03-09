@@ -1,30 +1,16 @@
 #!/usr/bin/env python3
-"""
-osint-dossier — OSINT target profiler with Obsidian graph view output
-
-Usage:
-    python osint-dossier.py
-
-Project structure:
-    modules/
-        config.py     — constants and configuration
-        helpers.py    — utility functions
-        meta.py       — target metadata read/write
-        markdown.py   — Obsidian markdown file builders
-        tools.py      — external tool runners (theHarvester, mosint)
-        findings.py   — add_* functions for recording findings
-        menus.py      — TUI menus and display
-"""
+"""osint-dossier — OSINT target profiler with Obsidian graph view output"""
 
 import sys
 import shutil
 
 try:
     from rich.console import Console
+    from rich.panel import Panel
     import questionary
 except ImportError:
     print("Missing dependencies. Run:")
-    print("  pip install rich questionary --break-system-packages")
+    print("  pip install -r requirements.txt --break-system-packages")
     sys.exit(1)
 
 from modules.helpers import ensure_dirs
@@ -34,41 +20,47 @@ from modules.menus import banner, menu_main
 console = Console()
 
 EXTERNAL_TOOLS = {
-    "mosint":        "go install github.com/alpkeskin/mosint/v3/cmd/mosint@latest",
-    "theHarvester":  "pipx install theHarvester",
-    "sherlock":      "pipx install sherlock-project  (optional)",
-    "h8mail":        "pipx install h8mail  (optional)",
+    "mosint":       ("go install github.com/alpkeskin/mosint/v3/cmd/mosint@latest", False),
+    "theHarvester": ("uv run theHarvester (from ~/tools/theHarvester)", False),
+    "sherlock":     ("pipx install sherlock-project", True),
+    "h8mail":       ("pipx install h8mail", True),
 }
 
 
-def check_tools():
-    console.print("\n[bold cyan]Tool Check[/bold cyan]\n")
-    all_ok = True
-    for tool, install in EXTERNAL_TOOLS.items():
+def check_tools(verbose: bool = False):
+    missing_required = []
+    lines = []
+    for tool, (install, optional) in EXTERNAL_TOOLS.items():
         found = shutil.which(tool) is not None
-        status = "[green]found[/green]" if found else "[red]not found[/red]"
-        console.print(f"  {tool:<20} {status}")
-        if not found:
-            console.print(f"  [dim]  install: {install}[/dim]")
-            if "optional" not in install:
-                all_ok = False
-    console.print()
-    if all_ok:
-        console.print("[green]All required tools are installed.[/green]\n")
-    else:
-        console.print("[yellow]Some required tools are missing. See INSTALL.md[/yellow]\n")
+        tag   = "[dim](optional)[/dim]" if optional else ""
+        if found:
+            lines.append(f"  [green]✓[/green] [dim]{tool}[/dim] {tag}")
+        else:
+            lines.append(f"  [red]✗[/red] [dim]{tool}[/dim] {tag}")
+            if not optional:
+                missing_required.append((tool, install))
+
+    if verbose or missing_required:
+        console.print()
+        for l in lines:
+            console.print(l)
+        console.print()
+        for tool, install in missing_required:
+            console.print(f"  [yellow]Install {tool}:[/yellow] [dim]{install}[/dim]")
+        if missing_required:
+            console.print()
+    elif verbose:
+        console.print("  [green]All tools found[/green]\n")
 
 
 def main():
     if "--check" in sys.argv:
-        check_tools()
+        check_tools(verbose=True)
         return
 
     ensure_dirs()
     banner()
-    check_tools()
-    console.print(f"[dim]Vault: {BASE_DIR}[/dim]")
-    console.print(f"[dim]Open {BASE_DIR} as an Obsidian vault to use graph view[/dim]\n")
+    check_tools(verbose=False)  # silent unless something missing
     menu_main()
 
 

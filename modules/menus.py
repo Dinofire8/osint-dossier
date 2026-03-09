@@ -1,13 +1,15 @@
 """
-menus.py — all TUI menu and display functions
+menus.py — TUI menus and display
 """
 
 import questionary
 from rich.console import Console
 from rich.panel import Panel
 from rich.prompt import Prompt, Confirm
-from rich.rule import Rule
 from rich.table import Table
+from rich.columns import Columns
+from rich.text import Text
+from rich import box
 
 from modules.config import BASE_DIR, TARGETS_DIR
 from modules.helpers import now, target_dir
@@ -23,265 +25,392 @@ from modules.tools import run_theharvester, run_mosint
 
 console = Console()
 
+# ── Colour palette ───────────────────────────────────────────────────────────
+C_PRIMARY   = "cyan"
+C_SUCCESS   = "green"
+C_WARN      = "yellow"
+C_DANGER    = "red"
+C_DIM       = "dim"
+C_ACCENT    = "bright_cyan"
+
+
+# ── Banner ───────────────────────────────────────────────────────────────────
 
 def banner():
-    console.print(Panel.fit(
-        "[bold cyan]  ██████╗ ███████╗██╗███╗   ██╗████████╗\n"
+    art = (
+        "[bold cyan]"
+        "  ██████╗ ███████╗██╗███╗   ██╗████████╗\n"
         " ██╔═══██╗██╔════╝██║████╗  ██║╚══██╔══╝\n"
         " ██║   ██║███████╗██║██╔██╗ ██║   ██║   \n"
         " ██║   ██║╚════██║██║██║╚██╗██║   ██║   \n"
         " ╚██████╔╝███████║██║██║ ╚████║   ██║   \n"
         "  ╚═════╝ ╚══════╝╚═╝╚═╝  ╚═══╝   ╚═╝  \n"
-        "[/bold cyan][dim]        OSINT Dossier — Obsidian Edition[/dim]\n"
-        f"[dim]        Vault: {BASE_DIR}[/dim]",
-        border_style="cyan"
-    ))
-
-
-def show_findings(target_name: str, meta: dict):
+        "[/bold cyan]"
+        "[dim]         D O S S I E R  ·  O B S I D I A N[/dim]\n"
+        f"[dim]         vault: {BASE_DIR}[/dim]"
+    )
+    console.print(Panel(art, border_style="cyan", padding=(0, 2)))
     console.print()
-    console.rule(f"[bold]{meta.get('name', target_name)} — All Findings[/bold]")
 
-    sections = [
-        ("Emails",        meta.get("emails", []),        ["email", "source", "verified"]),
-        ("Domains",       meta.get("domains", []),       ["domain", "type", "source"]),
-        ("Social",        meta.get("social", []),        ["platform", "username", "url"]),
-        ("Breaches",      meta.get("breaches", []),      ["name", "date", "data_types"]),
+
+def _section(title: str, colour: str = C_PRIMARY):
+    console.print()
+    console.rule(f"[bold {colour}]{title}[/bold {colour}]")
+    console.print()
+
+
+def _badge(label: str, value: str, colour: str = C_PRIMARY) -> str:
+    return f"[{colour}]{label}[/{colour}] [bold]{value}[/bold]"
+
+
+# ── Target summary card ──────────────────────────────────────────────────────
+
+def _target_card(meta: dict, target_name: str):
+    name  = meta.get("name", target_name)
+    ttype = meta.get("type", "person")
+    facts = meta.get("facts", {})
+
+    # Stat pills
+    stats = [
+        ("Emails",     len(meta.get("emails",        [])), C_ACCENT),
+        ("Social",     len(meta.get("social",         [])), C_ACCENT),
+        ("Aliases",    len(meta.get("aliases",        [])), C_ACCENT),
+        ("Addresses",  len(meta.get("addresses",      [])), C_ACCENT),
+        ("Vehicles",   len(meta.get("vehicles",       [])), C_ACCENT),
+        ("Breaches",   len(meta.get("breaches",       [])), C_DANGER),
+        ("Relations",  len(meta.get("relationships",  [])), "magenta"),
+        ("Events",     len(meta.get("timeline",       [])), "yellow"),
     ]
 
-    for title, items, fields in sections:
-        if items:
-            t = Table(title=title, show_header=True, header_style="bold cyan")
-            for f in fields:
-                t.add_column(f.title())
-            for item in items:
-                t.add_row(*[str(item.get(f, "")) for f in fields])
-            console.print(t)
-            console.print()
+    stat_line = "  ".join(
+        f"[{c}]{v}[/{c}] [dim]{k}[/dim]" for k, v, c in stats
+    )
 
-    # Relationships — separate handling due to nested person structure
+    detail_parts = []
+    if facts.get("Age"):
+        detail_parts.append(f"Age {facts['Age']}")
+    if facts.get("Location"):
+        detail_parts.append(facts["Location"])
+    if facts.get("Employer"):
+        detail_parts.append(facts["Employer"])
+    detail_line = "  ·  ".join(detail_parts) if detail_parts else ""
+
+    lines = [
+        f"[bold white]{name}[/bold white]  [dim]{ttype}[/dim]",
+    ]
+    if detail_line:
+        lines.append(f"[dim]{detail_line}[/dim]")
+    lines.append("")
+    lines.append(stat_line)
+
+    console.print(Panel("\n".join(lines), border_style="cyan", padding=(0, 2)))
+
+
+# ── show_findings ────────────────────────────────────────────────────────────
+
+def show_findings(target_name: str, meta: dict):
+    _section(f"{meta.get('name', target_name)} — Full Profile", C_PRIMARY)
+
+    # Emails
+    emails = meta.get("emails", [])
+    if emails:
+        t = Table(title="✉  Emails", box=box.SIMPLE_HEAD, header_style=f"bold {C_ACCENT}")
+        t.add_column("Email",    style="cyan")
+        t.add_column("Source",   style="dim")
+        t.add_column("Verified", style="green")
+        t.add_column("Notes",    style="dim")
+        for e in emails:
+            t.add_row(e["email"], e.get("source","?"),
+                      "✓" if e.get("verified") else "—", e.get("notes",""))
+        console.print(t)
+
+    # Aliases
+    aliases = meta.get("aliases", [])
+    if aliases:
+        t = Table(title="◈  Aliases & Usernames", box=box.SIMPLE_HEAD, header_style=f"bold {C_ACCENT}")
+        t.add_column("Alias",      style="cyan")
+        t.add_column("Context",    style="dim")
+        t.add_column("Platform",   style="dim")
+        t.add_column("Confidence", style="yellow")
+        for a in aliases:
+            t.add_row(a["alias"], a.get("context","?"),
+                      a.get("platform",""), a.get("confidence","?"))
+        console.print(t)
+
+    # Social
+    social = meta.get("social", [])
+    if social:
+        t = Table(title="◉  Social Media", box=box.SIMPLE_HEAD, header_style=f"bold {C_ACCENT}")
+        t.add_column("Platform",  style="cyan")
+        t.add_column("Username",  style="white")
+        t.add_column("URL",       style="dim")
+        t.add_column("Notes",     style="dim")
+        for s in social:
+            t.add_row(s["platform"], s.get("username","—"),
+                      s.get("url",""), s.get("notes",""))
+        console.print(t)
+
+    # Physical
+    p = meta.get("physical", {})
+    if p:
+        t = Table(title="◈  Physical Description", box=box.SIMPLE_HEAD, header_style=f"bold {C_ACCENT}")
+        t.add_column("Field", style="dim")
+        t.add_column("Value", style="white")
+        for k, label in [("height","Height"),("build","Build"),("hair","Hair"),
+                         ("eyes","Eyes"),("marks","Marks"),("last_seen_wearing","Last Seen Wearing")]:
+            if p.get(k):
+                t.add_row(label, p[k])
+        console.print(t)
+
+    # Vehicles
+    vehicles = meta.get("vehicles", [])
+    if vehicles:
+        t = Table(title="◈  Vehicles", box=box.SIMPLE_HEAD, header_style=f"bold {C_ACCENT}")
+        t.add_column("Plate",   style="cyan")
+        t.add_column("Type",    style="dim")
+        t.add_column("Details", style="white")
+        t.add_column("Confidence", style="yellow")
+        for v in vehicles:
+            desc = " ".join(filter(None,[v.get("year"),v.get("colour"),v.get("make"),v.get("model")]))
+            t.add_row(v["plate"], v.get("type","?"), desc, v.get("confidence","?"))
+        console.print(t)
+
+    # Addresses
+    addresses = meta.get("addresses", [])
+    if addresses:
+        t = Table(title="◈  Addresses", box=box.SIMPLE_HEAD, header_style=f"bold {C_ACCENT}")
+        t.add_column("Address",    style="white")
+        t.add_column("Type",       style="dim")
+        t.add_column("Period",     style="dim")
+        t.add_column("Confidence", style="yellow")
+        for a in addresses:
+            period = f"{a.get('date_from','?')} → {a.get('date_to','?')}"
+            t.add_row(a["address"], a.get("type","?"), period, a.get("confidence","?"))
+        console.print(t)
+
+    # Domains
+    domains = meta.get("domains", [])
+    if domains:
+        t = Table(title="◈  Domains", box=box.SIMPLE_HEAD, header_style=f"bold {C_ACCENT}")
+        t.add_column("Domain", style="cyan")
+        t.add_column("Type",   style="dim")
+        t.add_column("Source", style="dim")
+        for d in domains:
+            t.add_row(d["domain"], d.get("type","?"), d.get("source","?"))
+        console.print(t)
+
+    # Breaches
+    breaches = meta.get("breaches", [])
+    if breaches:
+        t = Table(title="⚠  Breaches", box=box.SIMPLE_HEAD, header_style=f"bold {C_DANGER}")
+        t.add_column("Breach",     style="red")
+        t.add_column("Date",       style="dim")
+        t.add_column("Data Types", style="white")
+        t.add_column("Source",     style="dim")
+        for b in breaches:
+            t.add_row(b["name"], b.get("date","?"),
+                      b.get("data_types","?"), b.get("source","?"))
+        console.print(t)
+
+    # Relationships
     rels = meta.get("relationships", [])
     if rels:
-        t = Table(title="Relationships", show_header=True, header_style="bold cyan")
-        t.add_column("Name")
-        t.add_column("Relationship")
-        t.add_column("Age")
-        t.add_column("Location")
-        t.add_column("Email")
+        t = Table(title="◈  Relationships", box=box.SIMPLE_HEAD, header_style="bold magenta")
+        t.add_column("Name",         style="white")
+        t.add_column("Type",         style="magenta")
+        t.add_column("Age",          style="dim")
+        t.add_column("Location",     style="dim")
+        t.add_column("Email",        style="cyan")
         for r in rels:
-            p = r.get("person", {})
-            facts = p.get("facts", {})
-            emails = p.get("emails", [])
-            email_str = emails[0]["email"] if emails else ""
-            t.add_row(
-                p.get("name", "?"),
-                r.get("type", "?"),
-                facts.get("Age", ""),
-                facts.get("Location", ""),
-                email_str,
-            )
+            p2 = r.get("person", {})
+            facts2 = p2.get("facts", {})
+            em = p2.get("emails", [])
+            t.add_row(p2.get("name","?"), r.get("type","?"),
+                      facts2.get("Age",""), facts2.get("Location",""),
+                      em[0]["email"] if em else "")
         console.print(t)
-        console.print()
 
+    # Timeline
+    events = meta.get("timeline", [])
+    if events:
+        t = Table(title="◈  Timeline", box=box.SIMPLE_HEAD, header_style="bold yellow")
+        t.add_column("Date",   style="yellow")
+        t.add_column("Event",  style="white")
+        t.add_column("Detail", style="dim")
+        for e in sorted(events, key=lambda x: x.get("date","")):
+            t.add_row(e["date"], e["title"], e.get("detail",""))
+        console.print(t)
+
+    # Notes
     notes = meta.get("notes", [])
     if notes:
-        console.print("[bold]Notes[/bold]")
+        console.print()
+        console.print("[bold dim]Notes[/bold dim]")
         for n in notes:
-            console.print(f"  [dim]{n['date']}[/dim] — {n['content']}")
+            console.print(f"  [dim]{n['date']}[/dim]  {n['content']}")
+    console.print()
 
+
+# ── Main menu ────────────────────────────────────────────────────────────────
 
 def menu_main():
     while True:
-        console.print()
+        targets = list_targets()
+        from modules.cases import list_cases
+        cases   = list_cases()
+
+        # Status bar
+        console.print(
+            f"\n  [dim]targets:[/dim] [cyan]{len(targets)}[/cyan]"
+            f"  [dim]cases:[/dim] [cyan]{len(cases)}[/cyan]"
+            f"  [dim]vault:[/dim] [dim]{BASE_DIR}[/dim]"
+        )
         console.rule("[bold cyan]Main Menu[/bold cyan]")
 
-        targets = list_targets()
-        target_count = f"({len(targets)} targets)"
-
         choice = questionary.select(
-            "What would you like to do?",
+            "",
             choices=[
-                questionary.Choice("New target",              "new"),
-                questionary.Choice(f"Open target  {target_count}", "open"),
-                questionary.Choice("Cases / operations",      "cases"),
-                questionary.Choice("View all relationships",  "relationships"),
-                questionary.Choice("Run tools on target",     "tools"),
-                questionary.Choice("Summary dashboard",       "dashboard"),
-                questionary.Choice("Quit",                    "quit"),
+                questionary.Choice("  ＋  New target",                    "new"),
+                questionary.Choice("  ▶  Open target",                    "open"),
+                questionary.Choice("  ◈  Cases & operations",             "cases"),
+                questionary.Choice("  ◉  View all relationships",         "relationships"),
+                questionary.Choice("  ⚡  Run tools",                     "tools"),
+                questionary.Choice("  ◎  Dashboard",                      "dashboard"),
+                questionary.Choice("  ✕  Quit",                           "quit"),
             ]
         ).ask()
 
-        if choice == "new":
-            menu_new_target()
-        elif choice == "open":
-            menu_open_target()
-        elif choice == "cases":
-            menu_cases()
-        elif choice == "relationships":
-            menu_relationships()
-        elif choice == "tools":
-            menu_run_tools()
-        elif choice == "dashboard":
-            menu_dashboard()
+        if   choice == "new":           menu_new_target()
+        elif choice == "open":          menu_open_target()
+        elif choice == "cases":         menu_cases()
+        elif choice == "relationships": menu_relationships()
+        elif choice == "tools":         menu_run_tools()
+        elif choice == "dashboard":     menu_dashboard()
         elif choice == "quit":
-            console.print("\n[cyan]Goodbye. Stay ethical.[/cyan]\n")
+            console.print("\n[cyan]  Stay ethical. Stay legal.[/cyan]\n")
             break
 
 
-def menu_new_target():
-    console.print()
-    console.rule("[bold green]New Target[/bold green]")
+# ── New target ───────────────────────────────────────────────────────────────
 
-    name = Prompt.ask("Target full name (leave blank to go back)")
+def menu_new_target():
+    _section("New Target", C_SUCCESS)
+
+    name = Prompt.ask("[cyan]Target name[/cyan]")
     if not name:
         return
 
     ttype = questionary.select(
-        "Target type:",
+        "Type:",
         choices=["person", "organisation", "domain", "email", "Back"]
     ).ask()
     if not ttype or ttype == "Back":
         return
 
-    summary = Prompt.ask("Brief summary (optional)", default="")
+    summary = Prompt.ask("Summary [dim](optional)[/dim]", default="")
 
     meta = {
-        "name": name,
-        "type": ttype,
-        "created": now(),
-        "summary": summary,
-        "facts": {},
-        "emails": [],
-        "domains": [],
-        "social": [],
-        "breaches": [],
-        "notes": [],
-        "relationships": [],
+        "name": name, "type": ttype, "created": now(),
+        "summary": summary, "facts": {}, "emails": [], "domains": [],
+        "social": [], "breaches": [], "notes": [], "relationships": [],
+        "aliases": [], "addresses": [], "vehicles": [], "timeline": [],
         "tags": [ttype, "osint"],
     }
 
     if ttype == "person":
         if Confirm.ask("Add known details now?", default=True):
-            # DOB first — auto-calculate age if provided
-            dob = Prompt.ask("  Date of birth (YYYY-MM-DD, leave blank to skip)", default="")
+            dob = Prompt.ask("  DOB [dim](YYYY-MM-DD)[/dim]", default="")
             if dob:
                 meta["facts"]["DOB"] = dob
                 try:
                     import datetime
                     birth = datetime.date.fromisoformat(dob)
                     today = datetime.date.today()
-                    age = today.year - birth.year - ((today.month, today.day) < (birth.month, birth.day))
+                    age   = today.year - birth.year - ((today.month, today.day) < (birth.month, birth.day))
                     meta["facts"]["Age"] = str(age)
-                    console.print(f"  [dim]Age calculated: {age}[/dim]")
+                    console.print(f"  [dim]Age: {age}[/dim]")
                 except ValueError:
-                    console.print("  [yellow]Could not parse DOB — enter age manually[/yellow]")
                     age_val = Prompt.ask("  Age", default="")
                     if age_val:
                         meta["facts"]["Age"] = age_val
             else:
-                age_val = Prompt.ask("  Age (leave blank to skip)", default="")
+                age_val = Prompt.ask("  Age [dim](optional)[/dim]", default="")
                 if age_val:
                     meta["facts"]["Age"] = age_val
 
-            for field in ["Real name", "Location", "Employer", "Phone"]:
-                val = Prompt.ask(f"  {field}", default="")
+            for field in ["Location", "Employer", "Phone"]:
+                val = Prompt.ask(f"  {field} [dim](optional)[/dim]", default="")
                 if val:
                     meta["facts"][field] = val
 
     write_all_files(name, meta)
-    console.print(f"\n[green]Target '{name}' created at {target_dir(name)}[/green]")
-    console.print(f"[dim]Open in Obsidian: {target_dir(name) / 'index.md'}[/dim]")
+    console.print(f"\n  [green]✓[/green] Target [bold]{name}[/bold] created")
 
-    if Confirm.ask("\nAdd findings now?", default=True):
+    if Confirm.ask("\n  Add findings now?", default=True):
         menu_target_detail(name, meta)
 
+
+# ── Open target ──────────────────────────────────────────────────────────────
 
 def menu_open_target():
     targets = list_targets()
     if not targets:
-        console.print("[yellow]No targets yet. Create one first.[/yellow]")
+        console.print("[yellow]  No targets yet.[/yellow]")
         return
 
-    names = list_target_names()
-    choice = questionary.select(
-        "Select target:",
-        choices=names + ["Back"]
-    ).ask()
-
+    names  = list_target_names()
+    choice = questionary.select("Select target:", choices=names + ["Back"]).ask()
     if not choice or choice == "Back":
         return
 
-    # Resolve name back to slug
-    name_map = {load_meta(t).get("name", t): t for t in targets}
+    name_map    = {load_meta(t).get("name", t): t for t in targets}
     target_slug = name_map.get(choice, choice)
-
-    meta = load_meta(target_slug)
+    meta        = load_meta(target_slug)
     menu_target_detail(target_slug, meta)
 
+
+# ── Target detail ────────────────────────────────────────────────────────────
 
 def menu_target_detail(target_name: str, meta: dict):
     while True:
         console.print()
-        console.rule(f"[bold cyan]{meta.get('name', target_name)}[/bold cyan]")
-
-        table = Table(show_header=False, box=None, padding=(0, 2))
-        table.add_column(style="dim")
-        table.add_column(style="cyan")
-        table.add_row("Emails",        str(len(meta.get("emails", []))))
-        table.add_row("Social",        str(len(meta.get("social", []))))
-        table.add_row("Aliases",       str(len(meta.get("aliases", []))))
-        table.add_row("Addresses",     str(len(meta.get("addresses", []))))
-        table.add_row("Vehicles",      str(len(meta.get("vehicles", []))))
-        table.add_row("Breaches",      str(len(meta.get("breaches", []))))
-        table.add_row("Relationships", str(len(meta.get("relationships", []))))
-        table.add_row("Timeline",      str(len(meta.get("timeline", []))))
-        console.print(table)
+        _target_card(meta, target_name)
 
         choice = questionary.select(
             "Section:",
             choices=[
-                questionary.Choice("Identity",      "identity"),
-                questionary.Choice("Digital",       "digital"),
-                questionary.Choice("Physical",      "physical_menu"),
-                questionary.Choice("Intelligence",  "intel"),
-                questionary.Choice("Run tools",     "tools_menu"),
-                questionary.Choice("Show all findings", "show"),
-                questionary.Choice("Back",          "back"),
+                questionary.Choice("  ◈  Identity",     "identity"),
+                questionary.Choice("  ◉  Digital",       "digital"),
+                questionary.Choice("  ◈  Physical",      "physical_menu"),
+                questionary.Choice("  ◈  Intelligence",  "intel"),
+                questionary.Choice("  ⚡  Run tools",    "tools_menu"),
+                questionary.Choice("  ▶  Show profile",  "show"),
+                questionary.Choice("  ←  Back",          "back"),
             ]
         ).ask()
 
-        if choice == "identity":
-            meta = _menu_identity(target_name, meta)
-        elif choice == "digital":
-            meta = _menu_digital(target_name, meta)
-        elif choice == "physical_menu":
-            meta = _menu_physical(target_name, meta)
-        elif choice == "intel":
-            meta = _menu_intel(target_name, meta)
-        elif choice == "tools_menu":
-            meta = _menu_tools(target_name, meta)
-        elif choice == "show":
-            show_findings(target_name, meta)
-        elif choice == "back":
-            break
+        if   choice == "identity":      meta = _menu_identity(target_name, meta)
+        elif choice == "digital":       meta = _menu_digital(target_name, meta)
+        elif choice == "physical_menu": meta = _menu_physical(target_name, meta)
+        elif choice == "intel":         meta = _menu_intel(target_name, meta)
+        elif choice == "tools_menu":    meta = _menu_tools(target_name, meta)
+        elif choice == "show":          show_findings(target_name, meta)
+        elif choice == "back":          break
 
 
 def _menu_identity(target_name: str, meta: dict) -> dict:
     choice = questionary.select(
         "Identity:",
         choices=[
-            "Add alias / username",
-            "Add relationship",
-            "Add note",
-            "Back",
+            "  Add alias / username",
+            "  Add relationship",
+            "  Add note",
+            "  Back",
         ]
     ).ask()
-    if choice == "Add alias / username":
-        meta = add_alias(target_name, meta)
-    elif choice == "Add relationship":
-        meta = add_relationship(target_name, meta)
-    elif choice == "Add note":
-        meta = add_note(target_name, meta)
+    if choice and "alias"        in choice: meta = add_alias(target_name, meta)
+    elif choice and "relation"   in choice: meta = add_relationship(target_name, meta)
+    elif choice and "note"       in choice: meta = add_note(target_name, meta)
     return meta
 
 
@@ -289,21 +418,17 @@ def _menu_digital(target_name: str, meta: dict) -> dict:
     choice = questionary.select(
         "Digital footprint:",
         choices=[
-            "Add email",
-            "Add domain / subdomain",
-            "Add social media profile",
-            "Add breach",
-            "Back",
+            "  Add email",
+            "  Add domain / subdomain",
+            "  Add social media profile",
+            "  Add breach",
+            "  Back",
         ]
     ).ask()
-    if choice == "Add email":
-        meta = add_email(target_name, meta)
-    elif choice == "Add domain / subdomain":
-        meta = add_domain(target_name, meta)
-    elif choice == "Add social media profile":
-        meta = add_social(target_name, meta)
-    elif choice == "Add breach":
-        meta = add_breach(target_name, meta)
+    if   choice and "email"   in choice: meta = add_email(target_name, meta)
+    elif choice and "domain"  in choice: meta = add_domain(target_name, meta)
+    elif choice and "social"  in choice: meta = add_social(target_name, meta)
+    elif choice and "breach"  in choice: meta = add_breach(target_name, meta)
     return meta
 
 
@@ -311,21 +436,15 @@ def _menu_physical(target_name: str, meta: dict) -> dict:
     choice = questionary.select(
         "Physical:",
         choices=[
-            "Physical description",
-            "Add vehicle",
-            "Add address",
-            "Add timeline event",
-            "Back",
+            "  Physical description",
+            "  Add vehicle",
+            "  Add address",
+            "  Back",
         ]
     ).ask()
-    if choice == "Physical description":
-        meta = add_physical(target_name, meta)
-    elif choice == "Add vehicle":
-        meta = add_vehicle(target_name, meta)
-    elif choice == "Add address":
-        meta = add_address(target_name, meta)
-    elif choice == "Add timeline event":
-        meta = add_timeline_event(target_name, meta)
+    if   choice and "description" in choice: meta = add_physical(target_name, meta)
+    elif choice and "vehicle"     in choice: meta = add_vehicle(target_name, meta)
+    elif choice and "address"     in choice: meta = add_address(target_name, meta)
     return meta
 
 
@@ -333,40 +452,36 @@ def _menu_intel(target_name: str, meta: dict) -> dict:
     choice = questionary.select(
         "Intelligence:",
         choices=[
-            "Add timeline event",
-            "Add note",
-            "Back",
+            "  Add timeline event",
+            "  Add note",
+            "  Back",
         ]
     ).ask()
-    if choice == "Add timeline event":
-        meta = add_timeline_event(target_name, meta)
-    elif choice == "Add note":
-        meta = add_note(target_name, meta)
+    if   choice and "timeline" in choice: meta = add_timeline_event(target_name, meta)
+    elif choice and "note"     in choice: meta = add_note(target_name, meta)
     return meta
 
 
 def _menu_tools(target_name: str, meta: dict) -> dict:
     choice = questionary.select(
-        "Run tools:",
+        "Tools:",
         choices=[
-            "mosint — email OSINT",
-            "theHarvester — domain recon",
-            "Back",
+            "  mosint — email OSINT",
+            "  theHarvester — domain recon",
+            "  Back",
         ]
     ).ask()
 
-    if choice == "mosint — email OSINT":
+    if choice and "mosint" in choice:
         emails = [e["email"] for e in meta.get("emails", [])]
-        if not emails:
-            email = Prompt.ask("Email to scan (leave blank to go back)")
-        else:
-            email = questionary.select("Select email:", choices=emails + ["Back"]).ask()
+        email  = (questionary.select("Select email:", choices=emails + ["Back"]).ask()
+                  if emails else Prompt.ask("Email to scan"))
         if email and email != "Back":
             meta = run_mosint(target_name, email, meta)
             write_all_files(target_name, meta)
 
-    elif choice == "theHarvester — domain recon":
-        domain = Prompt.ask("Domain to scan (leave blank to go back)")
+    elif choice and "Harvester" in choice:
+        domain = Prompt.ask("Domain to scan")
         if domain:
             meta = run_theharvester(target_name, domain, meta)
             write_all_files(target_name, meta)
@@ -374,122 +489,110 @@ def _menu_tools(target_name: str, meta: dict) -> dict:
     return meta
 
 
+# ── Relationships view ───────────────────────────────────────────────────────
+
 def menu_relationships():
     targets = list_targets()
     if not targets:
-        console.print("[yellow]No targets yet.[/yellow]")
+        console.print("[yellow]  No targets yet.[/yellow]")
         return
 
-    console.print()
-    console.rule("[bold cyan]All Relationships[/bold cyan]")
-
+    _section("All Relationships", "magenta")
     found_any = False
+
     for t in targets:
         meta = load_meta(t)
         rels = meta.get("relationships", [])
         if rels:
             found_any = True
-            console.print(f"\n[bold]{meta.get('name', t)}[/bold]")
+            console.print(f"  [bold white]{meta.get('name', t)}[/bold white]")
             for r in rels:
-                p = r.get("person", {})
-                name = p.get("name", "?")
-                facts = p.get("facts", {})
-                location = f" — {facts['Location']}" if facts.get("Location") else ""
-                console.print(f"  -- [cyan]{name}[/cyan] [dim]({r.get('type','?')}){location}[/dim]")
+                p       = r.get("person", {})
+                name    = p.get("name", "?")
+                facts   = p.get("facts", {})
+                loc     = f"  [dim]{facts['Location']}[/dim]" if facts.get("Location") else ""
+                console.print(f"    [magenta]└─[/magenta] [cyan]{name}[/cyan] [dim]({r.get('type','?')})[/dim]{loc}")
+            console.print()
 
     if not found_any:
-        console.print("[dim]No relationships recorded yet.[/dim]")
+        console.print("[dim]  No relationships recorded yet.[/dim]")
 
+
+# ── Dashboard ────────────────────────────────────────────────────────────────
 
 def menu_dashboard():
+    from modules.cases import list_cases, load_case_meta
     targets = list_targets()
-    console.print()
-    console.rule("[bold cyan]Dashboard[/bold cyan]")
+    cases   = list_cases()
+
+    _section("Dashboard", C_PRIMARY)
 
     if not targets:
-        console.print("[dim]No targets yet.[/dim]")
+        console.print("[dim]  No targets yet.[/dim]")
         return
 
-    t = Table(show_header=True, header_style="bold cyan")
-    t.add_column("Target")
-    t.add_column("Type")
-    t.add_column("Emails",        justify="right")
-    t.add_column("Social",        justify="right")
-    t.add_column("Aliases",       justify="right")
-    t.add_column("Addresses",     justify="right")
-    t.add_column("Vehicles",      justify="right")
-    t.add_column("Breaches",      justify="right")
-    t.add_column("Relationships", justify="right")
-    t.add_column("Events",        justify="right")
+    t = Table(box=box.SIMPLE_HEAD, header_style=f"bold {C_ACCENT}", show_edge=False)
+    t.add_column("Target",      style="white",   min_width=16)
+    t.add_column("Type",        style="dim",     min_width=10)
+    t.add_column("Emails",      justify="right", style="cyan")
+    t.add_column("Social",      justify="right", style="cyan")
+    t.add_column("Aliases",     justify="right", style="cyan")
+    t.add_column("Addresses",   justify="right", style="cyan")
+    t.add_column("Vehicles",    justify="right", style="cyan")
+    t.add_column("Breaches",    justify="right", style="red")
+    t.add_column("Relations",   justify="right", style="magenta")
+    t.add_column("Events",      justify="right", style="yellow")
 
     for target in targets:
         meta = load_meta(target)
         t.add_row(
             meta.get("name", target),
             meta.get("type", "?"),
-            str(len(meta.get("emails", []))),
-            str(len(meta.get("social", []))),
-            str(len(meta.get("aliases", []))),
-            str(len(meta.get("addresses", []))),
-            str(len(meta.get("vehicles", []))),
-            str(len(meta.get("breaches", []))),
+            str(len(meta.get("emails",        []))),
+            str(len(meta.get("social",        []))),
+            str(len(meta.get("aliases",       []))),
+            str(len(meta.get("addresses",     []))),
+            str(len(meta.get("vehicles",      []))),
+            str(len(meta.get("breaches",      []))),
             str(len(meta.get("relationships", []))),
-            str(len(meta.get("timeline", []))),
+            str(len(meta.get("timeline",      []))),
         )
-
     console.print(t)
-    console.print(f"\n[dim]Vault location: {BASE_DIR}[/dim]")
 
+    if cases:
+        console.print()
+        ct = Table(title="Cases", box=box.SIMPLE_HEAD,
+                   header_style="bold yellow", show_edge=False)
+        ct.add_column("Case",    style="white")
+        ct.add_column("Status",  style="yellow")
+        ct.add_column("Targets", justify="right", style="cyan")
+        for c in cases:
+            cm = load_case_meta(c)
+            ct.add_row(cm.get("name",c), cm.get("status","?"),
+                       str(len(cm.get("targets",[]))))
+        console.print(ct)
+
+
+# ── Run tools (from main menu) ───────────────────────────────────────────────
 
 def menu_run_tools():
     targets = list_targets()
     if not targets:
-        console.print("[yellow]No targets yet. Create one first.[/yellow]")
+        console.print("[yellow]  No targets yet.[/yellow]")
         return
 
-    names = list_target_names()
-    choice = questionary.select(
-        "Select target:",
-        choices=names + ["Back"]
-    ).ask()
-
+    names  = list_target_names()
+    choice = questionary.select("Select target:", choices=names + ["Back"]).ask()
     if not choice or choice == "Back":
         return
 
-    name_map = {load_meta(t).get("name", t): t for t in targets}
+    name_map    = {load_meta(t).get("name", t): t for t in targets}
     target_slug = name_map.get(choice, choice)
-    meta = load_meta(target_slug)
+    meta        = load_meta(target_slug)
+    meta        = _menu_tools(target_slug, meta)
 
-    tool = questionary.select(
-        "Select tool:",
-        choices=[
-            "theHarvester — domain recon",
-            "mosint — email OSINT",
-            "Back"
-        ]
-    ).ask()
 
-    if not tool or tool == "Back":
-        return
-
-    if "theHarvester" in tool:
-        domain = Prompt.ask("Domain to scan (leave blank to go back)")
-        if domain:
-            meta = run_theharvester(target_slug, domain, meta)
-            write_all_files(target_slug, meta)
-    elif "mosint" in tool:
-        emails = [e["email"] for e in meta.get("emails", [])]
-        if not emails:
-            email = Prompt.ask("Email to scan (leave blank to go back)")
-        else:
-            email = questionary.select(
-                "Select email:",
-                choices=emails + ["Back"]
-            ).ask()
-        if email and email != "Back":
-            meta = run_mosint(target_slug, email, meta)
-            write_all_files(target_slug, meta)
-
+# ── Cases ────────────────────────────────────────────────────────────────────
 
 def menu_cases():
     from modules.cases import (
@@ -500,72 +603,58 @@ def menu_cases():
     from modules.helpers import now
 
     while True:
-        console.print()
-        console.rule("[bold cyan]Cases & Operations[/bold cyan]")
-
-        cases = list_cases()
-        case_count = f"({len(cases)} cases)"
+        _section("Cases & Operations", "yellow")
+        cases      = list_cases()
+        case_count = f"[dim]({len(cases)})[/dim]"
 
         choice = questionary.select(
-            "Cases menu:",
+            "",
             choices=[
-                questionary.Choice("New case / operation",        "new"),
-                questionary.Choice(f"Open case  {case_count}",   "open"),
-                questionary.Choice("Back",                        "back"),
+                questionary.Choice(f"  ＋  New case    {case_count}", "new"),
+                questionary.Choice( "  ▶  Open case",                "open"),
+                questionary.Choice( "  ←  Back",                     "back"),
             ]
         ).ask()
 
-        if not choice or choice == "back":
-            break
-        elif choice == "new":
-            _menu_new_case()
-        elif choice == "open":
-            _menu_open_case()
+        if not choice or choice == "back": break
+        elif choice == "new":  _menu_new_case()
+        elif choice == "open": _menu_open_case()
 
 
 def _menu_new_case():
     from modules.cases import write_case_files
     from modules.config import CASE_STATUSES
     from modules.helpers import now
-    from modules.meta import list_target_names, list_targets, load_meta
+    from modules.meta import list_target_names
 
-    console.print()
-    console.rule("[bold green]New Case[/bold green]")
+    _section("New Case", C_SUCCESS)
 
-    name = Prompt.ask("Case name / operation name (leave blank to go back)")
+    name = Prompt.ask("[cyan]Case name[/cyan]")
     if not name:
         return
 
-    status = questionary.select("Status:", choices=CASE_STATUSES).ask()
+    status   = questionary.select("Status:", choices=CASE_STATUSES).ask()
     if not status:
         return
 
-    summary = Prompt.ask("Brief summary", default="")
-    tags_raw = Prompt.ask("Tags (comma separated, optional)", default="")
-    tags = [t.strip() for t in tags_raw.split(",") if t.strip()]
-
-    # Assign targets
-    all_names = list_target_names()
+    summary  = Prompt.ask("Summary", default="")
+    tags_raw = Prompt.ask("Tags [dim](comma separated)[/dim]", default="")
+    tags     = [t.strip() for t in tags_raw.split(",") if t.strip()]
     assigned = []
-    if all_names:
-        if Confirm.ask("Assign targets to this case?", default=True):
-            selected = questionary.checkbox("Select targets:", choices=all_names).ask()
-            if selected:
-                assigned = selected
+
+    all_names = list_target_names()
+    if all_names and Confirm.ask("Assign targets?", default=True):
+        selected = questionary.checkbox("Select targets:", choices=all_names).ask()
+        if selected:
+            assigned = selected
 
     case_meta = {
-        "name":     name,
-        "status":   status,
-        "created":  now(),
-        "summary":  summary,
-        "tags":     tags,
-        "targets":  assigned,
-        "timeline": [],
-        "notes":    "",
+        "name": name, "status": status, "created": now(),
+        "summary": summary, "tags": tags,
+        "targets": assigned, "timeline": [], "notes": "",
     }
-
     write_case_files(name, case_meta)
-    console.print(f"[green]Case '{name}' created[/green]")
+    console.print(f"\n  [green]✓[/green] Case [bold]{name}[/bold] created")
 
 
 def _menu_open_case():
@@ -579,10 +668,10 @@ def _menu_open_case():
 
     cases = list_cases()
     if not cases:
-        console.print("[yellow]No cases yet.[/yellow]")
+        console.print("[yellow]  No cases yet.[/yellow]")
         return
 
-    names = list_case_names()
+    names  = list_case_names()
     choice = questionary.select("Select case:", choices=names + ["Back"]).ask()
     if not choice or choice == "Back":
         return
@@ -592,69 +681,68 @@ def _menu_open_case():
     meta      = load_case_meta(case_slug)
 
     while True:
-        console.print()
-        console.rule(f"[bold cyan]Case: {meta.get('name', case_slug)}[/bold cyan]")
-        console.print(f"  Status:  {meta.get('status','?')}")
-        console.print(f"  Targets: {len(meta.get('targets', []))}")
-        console.print(f"  Events:  {len(meta.get('timeline', []))}")
+        _section(f"Case: {meta.get('name', case_slug)}", "yellow")
+
+        status_colour = {"active":"green","cold":"yellow","closed":"dim","pending":"cyan"}.get(
+            meta.get("status",""), "white")
+        console.print(
+            f"  Status  [{status_colour}]{meta.get('status','?').upper()}[/{status_colour}]  "
+            f"  Targets  [cyan]{len(meta.get('targets',[]))}[/cyan]  "
+            f"  Events  [yellow]{len(meta.get('timeline',[]))}[/yellow]"
+        )
         console.print()
 
         action = questionary.select(
-            "What would you like to do?",
+            "",
             choices=[
-                "Add timeline event",
-                "Assign target",
-                "Change status",
-                "Edit notes",
-                "View case",
-                "Back",
+                "  ＋  Add timeline event",
+                "  ＋  Assign target",
+                "  ◈  Change status",
+                "  ◈  Edit notes",
+                "  ▶  View case file",
+                "  ←  Back",
             ]
         ).ask()
 
-        if not action or action == "Back":
+        if not action or "Back" in action:
             break
-
-        elif action == "Add timeline event":
-            date   = Prompt.ask("Date (YYYY-MM-DD)")
-            title  = Prompt.ask("Event title")
+        elif "timeline" in action:
+            date   = Prompt.ask("Date [dim](YYYY-MM-DD)[/dim]")
+            title  = Prompt.ask("Event")
             detail = Prompt.ask("Detail", default="")
-            target = Prompt.ask("Related target (optional)", default="")
+            target = Prompt.ask("Related target [dim](optional)[/dim]", default="")
             source = Prompt.ask("Source", default="manual")
             if date and title:
-                meta.setdefault("timeline", []).append({
-                    "date": date, "title": title,
-                    "detail": detail, "target": target,
-                    "source": source, "added": now(),
+                meta.setdefault("timeline",[]).append({
+                    "date":date,"title":title,"detail":detail,
+                    "target":target,"source":source,"added":now()
                 })
-                meta["timeline"].sort(key=lambda e: e.get("date", ""))
+                meta["timeline"].sort(key=lambda e: e.get("date",""))
                 write_case_files(meta["name"], meta)
-                console.print("[green]Event added[/green]")
-
-        elif action == "Assign target":
+                console.print(f"  [green]✓[/green] Event added")
+        elif "Assign" in action:
             all_names = list_target_names()
-            current   = set(meta.get("targets", []))
+            current   = set(meta.get("targets",[]))
             available = [n for n in all_names if n not in current]
             if not available:
-                console.print("[dim]All targets already assigned.[/dim]")
+                console.print("[dim]  All targets already assigned.[/dim]")
             else:
-                selected = questionary.checkbox("Select targets to add:", choices=available).ask()
+                selected = questionary.checkbox("Select targets:", choices=available).ask()
                 if selected:
-                    meta.setdefault("targets", []).extend(selected)
+                    meta.setdefault("targets",[]).extend(selected)
                     write_case_files(meta["name"], meta)
-                    console.print("[green]Targets assigned[/green]")
-
-        elif action == "Change status":
-            new_status = questionary.select("New status:", choices=CASE_STATUSES).ask()
+                    console.print(f"  [green]✓[/green] Targets assigned")
+        elif "status" in action:
+            new_status = questionary.select("Status:", choices=CASE_STATUSES).ask()
             if new_status:
                 meta["status"] = new_status
                 write_case_files(meta["name"], meta)
-                console.print(f"[green]Status updated to {new_status}[/green]")
-
-        elif action == "Edit notes":
-            meta["notes"] = Prompt.ask("Notes", default=meta.get("notes", ""))
+                console.print(f"  [green]✓[/green] Status → {new_status}")
+        elif "notes" in action:
+            meta["notes"] = Prompt.ask("Notes", default=meta.get("notes",""))
             write_case_files(meta["name"], meta)
-            console.print("[green]Notes saved[/green]")
-
-        elif action == "View case":
+            console.print(f"  [green]✓[/green] Notes saved")
+        elif "View" in action:
             idx = case_dir(meta["name"]) / "index.md"
-            console.print(f"\n[dim]{idx.read_text()}[/dim]")
+            if idx.exists():
+                console.print(f"\n[dim]{idx.read_text()}[/dim]")
