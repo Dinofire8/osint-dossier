@@ -29,11 +29,17 @@ EXTERNAL_TOOLS = {
 
 
 def check_tools(verbose: bool = False):
+    from pathlib import Path
     missing_required = []
     lines = []
+
     for tool, (install, optional) in EXTERNAL_TOOLS.items():
-        found = shutil.which(tool) is not None
-        tag   = "[dim](optional)[/dim]" if optional else ""
+        if tool == "theHarvester":
+            found = (Path.home() / "tools" / "theHarvester").exists()
+        else:
+            found = shutil.which(tool) is not None
+
+        tag = "[dim](optional)[/dim]" if optional else ""
         if found:
             lines.append(f"  [green]✓[/green] [dim]{tool}[/dim] {tag}")
         else:

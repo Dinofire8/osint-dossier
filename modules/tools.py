@@ -30,7 +30,6 @@ def run_theharvester(target_name: str, domain: str, meta: dict) -> dict:
     console.print(f"[dim]$ {' '.join(cmd)}[/dim]")
 
     try:
-        import functools
         result = _run_with_spinner(
             cmd, timeout=120, label=f"Harvesting {domain}...",
             extra_kwargs={"cwd": str(harvester_dir)}
