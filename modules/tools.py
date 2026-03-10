@@ -25,14 +25,17 @@ def run_theharvester(target_name: str, domain: str, meta: dict) -> dict:
     harvester_dir = Path.home() / "theHarvester"
     uv_dir        = Path.home() / "tools" / "theHarvester"
 
+    # Use sources that work without API keys
+    FREE_SOURCES = "bing,crtsh,dnsdumpster,hackertarget,rapiddns,urlscan"
+
     if shutil.which("theHarvester"):
-        cmd      = ["theHarvester", "-d", domain, "-b", "all", "-f", str(out_file)]
+        cmd      = ["theHarvester", "-d", domain, "-b", FREE_SOURCES, "-f", str(out_file)]
         cwd      = None
     elif uv_dir.exists():
-        cmd      = ["uv", "run", "theHarvester", "-d", domain, "-b", "all", "-f", str(out_file)]
+        cmd      = ["uv", "run", "theHarvester", "-d", domain, "-b", FREE_SOURCES, "-f", str(out_file)]
         cwd      = str(uv_dir)
     elif harvester_dir.exists():
-        cmd      = ["uv", "run", "theHarvester", "-d", domain, "-b", "all", "-f", str(out_file)]
+        cmd      = ["uv", "run", "theHarvester", "-d", domain, "-b", FREE_SOURCES, "-f", str(out_file)]
         cwd      = str(harvester_dir)
     else:
         console.print("[red]theHarvester not found[/red]")
