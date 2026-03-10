@@ -122,29 +122,26 @@ uv run theHarvester -h
 
 ---
 
-### sherlock (username OSINT) — optional
+### sherlock (username OSINT)
 
 #### Arch / Omarchy
 ```bash
-sudo pacman -S python-pipx
-pipx install sherlock-project
+pip install sherlock-project --break-system-packages
 ```
 
 #### Debian / Ubuntu
 ```bash
-sudo apt install pipx
-pipx install sherlock-project
+pip install sherlock-project
 ```
 
 #### macOS
 ```bash
-brew install pipx
-pipx install sherlock-project
+pip3 install sherlock-project
 ```
 
 ---
 
-### h8mail (breach hunting) — optional
+### h8mail (breach hunting)
 
 #### All platforms
 ```bash

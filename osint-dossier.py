@@ -21,9 +21,9 @@ console = Console()
 
 EXTERNAL_TOOLS = {
     "mosint":       ("go install github.com/alpkeskin/mosint/v3/cmd/mosint@latest", False),
-    "theHarvester": ("uv run theHarvester (from ~/tools/theHarvester)", False),
-    "sherlock":     ("pipx install sherlock-project", True),
-    "h8mail":       ("pipx install h8mail", True),
+    "sherlock":     ("pipx install sherlock-project", False),
+    "h8mail":       ("pipx install h8mail", False),
+    "theHarvester": ("uv run theHarvester (from ~/tools/theHarvester)", True),
 }
 
 
