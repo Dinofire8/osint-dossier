@@ -15,24 +15,36 @@ console = Console()
 
 def run_theharvester(target_name: str, domain: str, meta: dict) -> dict:
     """Run theHarvester against a domain and parse results into meta."""
+    import shutil
     console.print(f"\n[cyan]Running theHarvester on {domain}...[/cyan]")
     raw_dir = target_dir(target_name) / "raw"
     raw_dir.mkdir(parents=True, exist_ok=True)
     out_file = raw_dir / f"harvester-{slug(domain)}"
 
-    harvester_dir = Path.home() / "tools" / "theHarvester"
-    if not harvester_dir.exists():
-        console.print("[red]theHarvester not found at ~/tools/theHarvester[/red]")
-        console.print("[dim]See INSTALL.md for setup instructions[/dim]")
+    # Support both system install and ~/tools/theHarvester uv install
+    harvester_dir = Path.home() / "theHarvester"
+    uv_dir        = Path.home() / "tools" / "theHarvester"
+
+    if shutil.which("theHarvester"):
+        cmd      = ["theHarvester", "-d", domain, "-b", "all", "-f", str(out_file)]
+        cwd      = None
+    elif uv_dir.exists():
+        cmd      = ["uv", "run", "theHarvester", "-d", domain, "-b", "all", "-f", str(out_file)]
+        cwd      = str(uv_dir)
+    elif harvester_dir.exists():
+        cmd      = ["uv", "run", "theHarvester", "-d", domain, "-b", "all", "-f", str(out_file)]
+        cwd      = str(harvester_dir)
+    else:
+        console.print("[red]theHarvester not found[/red]")
+        console.print("[dim]Install: sudo pacman -S theharvester  or  see INSTALL.md[/dim]")
         return meta
 
-    cmd = ["uv", "run", "theHarvester", "-d", domain, "-b", "all", "-f", str(out_file)]
     console.print(f"[dim]$ {' '.join(cmd)}[/dim]")
 
     try:
         result = _run_with_spinner(
             cmd, timeout=120, label=f"Harvesting {domain}...",
-            extra_kwargs={"cwd": str(harvester_dir)}
+            extra_kwargs={"cwd": cwd} if cwd else None
         )
         output = result.stdout
 

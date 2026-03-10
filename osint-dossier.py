@@ -35,7 +35,11 @@ def check_tools(verbose: bool = False):
 
     for tool, (install, optional) in EXTERNAL_TOOLS.items():
         if tool == "theHarvester":
-            found = (Path.home() / "tools" / "theHarvester").exists()
+            found = (
+                shutil.which("theHarvester") is not None
+                or (Path.home() / "tools" / "theHarvester").exists()
+                or (Path.home() / "theHarvester").exists()
+            )
         else:
             found = shutil.which(tool) is not None
 
