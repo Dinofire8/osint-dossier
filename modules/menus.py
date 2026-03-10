@@ -23,7 +23,7 @@ from modules.findings import (
     add_physical, add_timeline_event,
     sync_all_relationships,
 )
-from modules.tools import run_theharvester, run_mosint
+from modules.tools import run_theharvester, run_mosint, run_sherlock, run_h8mail
 
 console = Console()
 
@@ -518,8 +518,10 @@ def _menu_tools(target_name: str, meta: dict) -> dict:
     choice = _select(
         "Tools:",
         choices=[
-            "  mosint — email OSINT",
-            "  theHarvester — domain recon",
+            "  mosint        — email OSINT",
+            "  h8mail        — breach search",
+            "  sherlock      — username hunt",
+            "  theHarvester  — domain recon",
             "  Back",
         ]
     )
@@ -530,6 +532,34 @@ def _menu_tools(target_name: str, meta: dict) -> dict:
                   if emails else _ask("Email to scan"))
         if email and email != "Back":
             meta = run_mosint(target_name, email, meta)
+            write_all_files(target_name, meta)
+
+    elif choice and "h8mail" in choice:
+        emails = [e["email"] for e in meta.get("emails", [])]
+        email  = (_select("Select email:", choices=emails + ["Back"])
+                  if emails else _ask("Email to scan"))
+        if email and email != "Back":
+            meta = run_h8mail(target_name, email, meta)
+            write_all_files(target_name, meta)
+
+    elif choice and "sherlock" in choice:
+        # Pre-populate username choices from aliases and social
+        known = list({
+            a["alias"] for a in meta.get("aliases", [])
+            if a.get("context") in ("username", "gamertag", "forum handle")
+        } | {
+            s["username"] for s in meta.get("social", []) if s.get("username")
+        })
+        if known:
+            username = _select("Select username to hunt:", choices=known + ["Enter manually", "Back"])
+            if username == "Enter manually":
+                username = _ask("Username")
+            elif username == "Back":
+                username = None
+        else:
+            username = _ask("Username to search")
+        if username:
+            meta = run_sherlock(target_name, username, meta)
             write_all_files(target_name, meta)
 
     elif choice and "Harvester" in choice:

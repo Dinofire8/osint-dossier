@@ -335,3 +335,134 @@ def run_mosint(target_name: str, email: str, meta: dict) -> dict:
         console.print(f"[red]Unexpected error running mosint: {e}[/red]")
 
     return meta
+
+
+def run_sherlock(target_name: str, username: str, meta: dict) -> dict:
+    """Run sherlock against a username and parse found profiles into social."""
+    import shutil
+    console.print(f"\n[cyan]Running sherlock on {username}...[/cyan]")
+    raw_dir = target_dir(target_name) / "raw"
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    out_file = raw_dir / f"sherlock-{slug(username)}.txt"
+
+    if not shutil.which("sherlock"):
+        console.print("[red]sherlock not found.[/red]")
+        console.print("[dim]Install: pipx install sherlock-project[/dim]")
+        return meta
+
+    cmd = ["sherlock", username, "--output", str(out_file), "--print-found"]
+    console.print(f"[dim]$ {' '.join(cmd)}[/dim]\n")
+
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+        output = result.stdout
+
+        # Parse lines like: [+] SiteName: https://site.com/username
+        found = re.findall(r"\[\+\]\s+(.+?):\s+(https?://\S+)", output)
+
+        existing_urls = {s.get("url","") for s in meta.get("social", [])}
+        existing_platforms = {s.get("platform","").lower() for s in meta.get("social", [])}
+        added = []
+
+        for site_name, url in found:
+            site_name = site_name.strip()
+            if url not in existing_urls and site_name.lower() not in existing_platforms:
+                meta.setdefault("social", []).append({
+                    "platform": site_name,
+                    "username": username,
+                    "url": url,
+                    "notes": f"Found by sherlock",
+                    "added": now(),
+                })
+                added.append(site_name)
+
+        out_file.write_text(output)
+
+        if added:
+            console.print(f"  [green]✓[/green] Found {len(added)} profiles: {', '.join(added[:6])}{'...' if len(added) > 6 else ''}")
+        else:
+            console.print("  [dim]No new profiles found[/dim]")
+
+    except FileNotFoundError:
+        console.print("[red]sherlock not found[/red]")
+    except subprocess.TimeoutExpired:
+        console.print("[yellow]sherlock timed out after 120s[/yellow]")
+    except Exception as e:
+        console.print(f"[red]Error running sherlock: {e}[/red]")
+
+    return meta
+
+
+def run_h8mail(target_name: str, email: str, meta: dict) -> dict:
+    """Run h8mail against an email and parse breach results into meta."""
+    import shutil
+    console.print(f"\n[cyan]Running h8mail on {email}...[/cyan]")
+    raw_dir = target_dir(target_name) / "raw"
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    out_file = raw_dir / f"h8mail-{slug(email)}.json"
+
+    if not shutil.which("h8mail"):
+        console.print("[red]h8mail not found.[/red]")
+        console.print("[dim]Install: pipx install h8mail[/dim]")
+        return meta
+
+    cmd = ["h8mail", "-t", email, "--json", str(out_file)]
+    console.print(f"[dim]$ {' '.join(cmd)}[/dim]\n")
+
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+
+        if out_file.exists():
+            try:
+                data = json.loads(out_file.read_text())
+                added = []
+
+                # h8mail JSON structure: list of targets, each with "data" list of [source, value] pairs
+                targets_data = data if isinstance(data, list) else data.get("targets", [])
+                existing_breaches = {b["name"].lower() for b in meta.get("breaches", [])}
+
+                for entry in targets_data:
+                    pairs = entry.get("data", [])
+                    for pair in pairs:
+                        if not isinstance(pair, list) or len(pair) < 2:
+                            continue
+                        source, value = str(pair[0]), str(pair[1])
+                        source_lower = source.lower()
+
+                        # Skip generic entries
+                        if source_lower in ("target", "email", "") or not value:
+                            continue
+
+                        if source_lower not in existing_breaches:
+                            meta.setdefault("breaches", []).append({
+                                "name":       source,
+                                "date":       "?",
+                                "data_types": value[:120],
+                                "source":     "h8mail",
+                                "added":      now(),
+                            })
+                            existing_breaches.add(source_lower)
+                            added.append(source)
+
+                if added:
+                    console.print(f"  [green]✓[/green] Found {len(added)} breach records: {', '.join(added[:4])}{'...' if len(added) > 4 else ''}")
+                else:
+                    console.print("  [dim]No new breach records found[/dim]")
+
+            except (json.JSONDecodeError, KeyError) as e:
+                console.print(f"[yellow]Could not parse h8mail output: {e}[/yellow]")
+                if result.stdout:
+                    (raw_dir / f"h8mail-{slug(email)}.txt").write_text(result.stdout)
+        else:
+            console.print("[yellow]No JSON output — saving raw text[/yellow]")
+            if result.stdout:
+                (raw_dir / f"h8mail-{slug(email)}.txt").write_text(result.stdout)
+
+    except FileNotFoundError:
+        console.print("[red]h8mail not found[/red]")
+    except subprocess.TimeoutExpired:
+        console.print("[yellow]h8mail timed out after 60s[/yellow]")
+    except Exception as e:
+        console.print(f"[red]Error running h8mail: {e}[/red]")
+
+    return meta
