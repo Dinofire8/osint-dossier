@@ -27,11 +27,13 @@ def run_theharvester(target_name: str, domain: str, meta: dict) -> dict:
         return meta
 
     cmd = ["uv", "run", "theHarvester", "-d", domain, "-b", "all", "-f", str(out_file)]
-    console.print(f"[dim]$ {' '.join(cmd)}[/dim]\n")
+    console.print(f"[dim]$ {' '.join(cmd)}[/dim]")
 
     try:
-        result = subprocess.run(
-            cmd, capture_output=True, text=True, timeout=120, cwd=str(harvester_dir)
+        import functools
+        result = _run_with_spinner(
+            cmd, timeout=120, label=f"Harvesting {domain}...",
+            extra_kwargs={"cwd": str(harvester_dir)}
         )
         output = result.stdout
 
@@ -230,10 +232,10 @@ def run_mosint(target_name: str, email: str, meta: dict) -> dict:
 
     # Run without -s so we capture stdout too, then save manually
     cmd = ["mosint", email, "-o", str(out_file)]
-    console.print(f"[dim]$ {' '.join(cmd)}[/dim]\n")
+    console.print(f"[dim]$ {' '.join(cmd)}[/dim]")
 
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        result = _run_with_spinner(cmd, timeout=60, label=f"Running mosint on {email}...")
 
         # Always save raw stdout
         if result.stdout:
@@ -351,10 +353,10 @@ def run_sherlock(target_name: str, username: str, meta: dict) -> dict:
         return meta
 
     cmd = ["sherlock", username, "--output", str(out_file), "--print-found"]
-    console.print(f"[dim]$ {' '.join(cmd)}[/dim]\n")
+    console.print(f"[dim]$ {' '.join(cmd)}[/dim]")
 
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
+        result = _run_with_spinner(cmd, timeout=120, label=f"Hunting {username} across platforms...")
         output = result.stdout
 
         # Parse lines like: [+] SiteName: https://site.com/username
@@ -407,10 +409,10 @@ def run_h8mail(target_name: str, email: str, meta: dict) -> dict:
         return meta
 
     cmd = ["h8mail", "-t", email, "--json", str(out_file)]
-    console.print(f"[dim]$ {' '.join(cmd)}[/dim]\n")
+    console.print(f"[dim]$ {' '.join(cmd)}[/dim]")
 
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
+        _run_with_spinner(cmd, timeout=60, label=f"Searching breach databases for {email}...")
 
         if out_file.exists():
             try:
@@ -479,6 +481,42 @@ def _check_tor() -> bool:
         return False
 
 
+def _run_with_spinner(cmd: list, timeout: int, label: str, extra_kwargs: dict = None) -> subprocess.CompletedProcess:
+    """Run a subprocess while showing a rich spinner. Returns CompletedProcess."""
+    import threading
+    from rich.live import Live
+    from rich.text import Text
+
+    result_holder = [None]
+    error_holder  = [None]
+    kwargs = {"capture_output": True, "text": True, "timeout": timeout}
+    if extra_kwargs:
+        kwargs.update(extra_kwargs)
+
+    def _run():
+        try:
+            result_holder[0] = subprocess.run(cmd, **kwargs)
+        except Exception as e:
+            error_holder[0] = e
+
+    thread = threading.Thread(target=_run, daemon=True)
+    thread.start()
+
+    frames = ["⠋","⠙","⠹","⠸","⠼","⠴","⠦","⠧","⠇","⠏"]
+    i = 0
+    with Live(console=console, refresh_per_second=10) as live:
+        while thread.is_alive():
+            live.update(Text.assemble(
+                (f"  {frames[i % len(frames)]} ", "cyan"), (label, "dim")
+            ))
+            thread.join(0.1)
+            i += 1
+
+    if error_holder[0]:
+        raise error_holder[0]
+    return result_holder[0]
+
+
 def run_onionsearch(target_name: str, query: str, meta: dict) -> dict:
     """Run onionsearch via Tor and save results as dark web findings."""
     import shutil, csv, io
@@ -498,7 +536,6 @@ def run_onionsearch(target_name: str, query: str, meta: dict) -> dict:
         console.print("[dim]Start Tor: sudo systemctl start tor[/dim]")
         return meta
 
-    # Use only reliable engines, limit 1 page each to keep it fast
     cmd = [
         "onionsearch", query,
         "--output", str(out_file),
@@ -507,13 +544,13 @@ def run_onionsearch(target_name: str, query: str, meta: dict) -> dict:
         "--fields", "name", "link", "engine",
         "--field_delimiter", ",",
     ]
-    console.print(f"[dim]$ {' '.join(cmd)}[/dim]\n")
+    console.print(f"[dim]$ {' '.join(cmd)}[/dim]")
 
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+        _run_with_spinner(cmd, timeout=180, label="Searching dark web via Tor (this can take a minute)...")
 
+        # Check output AFTER process completes
         if out_file.exists() and out_file.stat().st_size > 0:
-            # Parse CSV output: name, link, engine
             results = []
             try:
                 reader = csv.reader(io.StringIO(out_file.read_text()))
@@ -528,20 +565,15 @@ def run_onionsearch(target_name: str, query: str, meta: dict) -> dict:
                 pass
 
             if results:
-                # Save as a dark web note with all hits
                 hits_text = "\n".join(
                     f"  [{r['engine']}] {r['name']} — {r['link']}"
-                    for r in results[:20]  # cap at 20
-                )
-                note = (
-                    f"onionsearch '{query}' — {len(results)} result(s) found\n{hits_text}"
+                    for r in results[:20]
                 )
                 meta.setdefault("notes", []).append({
                     "date":    now(),
-                    "content": note,
+                    "content": f"onionsearch '{query}' — {len(results)} result(s)\n{hits_text}",
                 })
 
-                # Also save any .onion links as domains
                 existing_domains = {d["domain"] for d in meta.get("domains", [])}
                 added_domains = 0
                 for r in results:
@@ -556,13 +588,13 @@ def run_onionsearch(target_name: str, query: str, meta: dict) -> dict:
                         existing_domains.add(link)
                         added_domains += 1
 
-                console.print(f"  [green]✓[/green] {len(results)} results — {added_domains} .onion links added to domains")
+                console.print(f"  [green]✓[/green] {len(results)} results — {added_domains} .onion links saved")
+                console.print(f"  [dim]Raw CSV: {out_file}[/dim]")
             else:
-                console.print("  [dim]No results found[/dim]")
+                console.print("  [dim]Search complete — no results found for this query[/dim]")
+                console.print(f"  [dim]Raw output: {out_file}[/dim]")
         else:
-            console.print("  [dim]No output — target may not have dark web presence[/dim]")
-            if result.stderr:
-                console.print(f"[dim]{result.stderr[:200]}[/dim]")
+            console.print("  [dim]Search complete — no results found for this query[/dim]")
 
     except FileNotFoundError:
         console.print("[red]onionsearch not found[/red]")
