@@ -23,7 +23,7 @@ from modules.findings import (
     add_physical, add_timeline_event,
     sync_all_relationships,
 )
-from modules.tools import run_theharvester, run_mosint, run_sherlock, run_h8mail
+from modules.tools import run_theharvester, run_mosint, run_sherlock, run_h8mail, run_onionsearch
 
 console = Console()
 
@@ -521,6 +521,7 @@ def _menu_tools(target_name: str, meta: dict) -> dict:
             "  mosint        — email OSINT",
             "  h8mail        — breach search",
             "  sherlock      — username hunt",
+            "  onionsearch   — dark web search",
             "  theHarvester  — domain recon",
             "  Back",
         ]
@@ -543,7 +544,6 @@ def _menu_tools(target_name: str, meta: dict) -> dict:
             write_all_files(target_name, meta)
 
     elif choice and "sherlock" in choice:
-        # Pre-populate username choices from aliases and social
         known = list({
             a["alias"] for a in meta.get("aliases", [])
             if a.get("context") in ("username", "gamertag", "forum handle")
@@ -551,7 +551,7 @@ def _menu_tools(target_name: str, meta: dict) -> dict:
             s["username"] for s in meta.get("social", []) if s.get("username")
         })
         if known:
-            username = _select("Select username to hunt:", choices=known + ["Enter manually", "Back"])
+            username = _select("Select username:", choices=known + ["Enter manually", "Back"])
             if username == "Enter manually":
                 username = _ask("Username")
             elif username == "Back":
@@ -560,6 +560,27 @@ def _menu_tools(target_name: str, meta: dict) -> dict:
             username = _ask("Username to search")
         if username:
             meta = run_sherlock(target_name, username, meta)
+            write_all_files(target_name, meta)
+
+    elif choice and "onionsearch" in choice:
+        name      = meta.get("name", "")
+        emails    = [e["email"] for e in meta.get("emails", [])]
+        aliases   = [a["alias"] for a in meta.get("aliases", [])]
+        suggestions = ([name] if name else []) + emails[:2] + aliases[:2]
+        if suggestions:
+            query = _select(
+                "Search query:",
+                choices=suggestions + ["Enter custom query", "Back"]
+            )
+            if query == "Enter custom query":
+                query = _ask("Search query")
+            elif query == "Back":
+                query = None
+        else:
+            query = _ask("Search query (name, email, username...)")
+        if query:
+            console.print(f"\n  [dim]Requires Tor: sudo systemctl start tor[/dim]")
+            meta = run_onionsearch(target_name, query, meta)
             write_all_files(target_name, meta)
 
     elif choice and "Harvester" in choice:

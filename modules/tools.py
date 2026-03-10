@@ -466,3 +466,109 @@ def run_h8mail(target_name: str, email: str, meta: dict) -> dict:
         console.print(f"[red]Error running h8mail: {e}[/red]")
 
     return meta
+
+
+def _check_tor() -> bool:
+    """Check if Tor is running on localhost:9050."""
+    import socket
+    try:
+        s = socket.create_connection(("127.0.0.1", 9050), timeout=2)
+        s.close()
+        return True
+    except (ConnectionRefusedError, OSError):
+        return False
+
+
+def run_onionsearch(target_name: str, query: str, meta: dict) -> dict:
+    """Run onionsearch via Tor and save results as dark web findings."""
+    import shutil, csv, io
+    console.print(f"\n[cyan]Running onionsearch for '{query}'...[/cyan]")
+
+    raw_dir = target_dir(target_name) / "raw"
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    out_file = raw_dir / f"onionsearch-{slug(query)}.csv"
+
+    if not shutil.which("onionsearch"):
+        console.print("[red]onionsearch not found.[/red]")
+        console.print("[dim]Install: pip install onionsearch --break-system-packages[/dim]")
+        return meta
+
+    if not _check_tor():
+        console.print("[red]Tor is not running on localhost:9050[/red]")
+        console.print("[dim]Start Tor: sudo systemctl start tor[/dim]")
+        return meta
+
+    # Use only reliable engines, limit 1 page each to keep it fast
+    cmd = [
+        "onionsearch", query,
+        "--output", str(out_file),
+        "--limit", "1",
+        "--engines", "ahmia", "tor66", "haystack",
+        "--fields", "name", "link", "engine",
+        "--field_delimiter", ",",
+    ]
+    console.print(f"[dim]$ {' '.join(cmd)}[/dim]\n")
+
+    try:
+        result = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+
+        if out_file.exists() and out_file.stat().st_size > 0:
+            # Parse CSV output: name, link, engine
+            results = []
+            try:
+                reader = csv.reader(io.StringIO(out_file.read_text()))
+                for row in reader:
+                    if len(row) >= 2:
+                        name   = row[0].strip()
+                        link   = row[1].strip()
+                        engine = row[2].strip() if len(row) > 2 else "?"
+                        if link.startswith("http"):
+                            results.append({"name": name, "link": link, "engine": engine})
+            except Exception:
+                pass
+
+            if results:
+                # Save as a dark web note with all hits
+                hits_text = "\n".join(
+                    f"  [{r['engine']}] {r['name']} — {r['link']}"
+                    for r in results[:20]  # cap at 20
+                )
+                note = (
+                    f"onionsearch '{query}' — {len(results)} result(s) found\n{hits_text}"
+                )
+                meta.setdefault("notes", []).append({
+                    "date":    now(),
+                    "content": note,
+                })
+
+                # Also save any .onion links as domains
+                existing_domains = {d["domain"] for d in meta.get("domains", [])}
+                added_domains = 0
+                for r in results:
+                    link = r["link"]
+                    if ".onion" in link and link not in existing_domains:
+                        meta.setdefault("domains", []).append({
+                            "domain": link,
+                            "type":   "onion",
+                            "source": f"onionsearch — {r['engine']}",
+                            "notes":  r["name"],
+                        })
+                        existing_domains.add(link)
+                        added_domains += 1
+
+                console.print(f"  [green]✓[/green] {len(results)} results — {added_domains} .onion links added to domains")
+            else:
+                console.print("  [dim]No results found[/dim]")
+        else:
+            console.print("  [dim]No output — target may not have dark web presence[/dim]")
+            if result.stderr:
+                console.print(f"[dim]{result.stderr[:200]}[/dim]")
+
+    except FileNotFoundError:
+        console.print("[red]onionsearch not found[/red]")
+    except subprocess.TimeoutExpired:
+        console.print("[yellow]onionsearch timed out after 180s[/yellow]")
+    except Exception as e:
+        console.print(f"[red]Error running onionsearch: {e}[/red]")
+
+    return meta

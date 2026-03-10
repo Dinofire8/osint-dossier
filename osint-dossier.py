@@ -21,8 +21,9 @@ console = Console()
 
 EXTERNAL_TOOLS = {
     "mosint":       ("go install github.com/alpkeskin/mosint/v3/cmd/mosint@latest", False),
-    "sherlock":     ("pipx install sherlock-project", False),
-    "h8mail":       ("pipx install h8mail", False),
+    "sherlock":     ("pip install sherlock-project --break-system-packages", False),
+    "h8mail":       ("pip install h8mail --break-system-packages", False),
+    "onionsearch":  ("pip install onionsearch --break-system-packages", False),
     "theHarvester": ("uv run theHarvester (from ~/tools/theHarvester)", True),
 }
 
