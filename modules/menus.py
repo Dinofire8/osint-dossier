@@ -22,6 +22,7 @@ from modules.findings import (
     add_alias, add_address, add_vehicle,
     add_physical, add_timeline_event,
     sync_all_relationships,
+    edit_delete_findings,
 )
 from modules.tools import run_theharvester, run_mosint, run_sherlock, run_h8mail, run_onionsearch
 
@@ -436,6 +437,7 @@ def menu_target_detail(target_name: str, meta: dict):
                 questionary.Choice("  ◈  Physical",      "physical_menu"),
                 questionary.Choice("  ◈  Intelligence",  "intel"),
                 questionary.Choice("  ⚡  Run tools",    "tools_menu"),
+                questionary.Choice("  ✎  Edit / delete", "edit"),
                 questionary.Choice("  ▶  Show profile",  "show"),
                 questionary.Choice("  ←  Back",          "back"),
             ]
@@ -446,6 +448,7 @@ def menu_target_detail(target_name: str, meta: dict):
         elif choice == "physical_menu": meta = _menu_physical(target_name, meta)
         elif choice == "intel":         meta = _menu_intel(target_name, meta)
         elif choice == "tools_menu":    meta = _menu_tools(target_name, meta)
+        elif choice == "edit":          meta = edit_delete_findings(target_name, meta)
         elif choice == "show":          show_findings(target_name, meta)
         elif choice == "back":          break
 

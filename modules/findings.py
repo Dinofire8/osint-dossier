@@ -621,3 +621,212 @@ def sync_all_relationships():
             updated += 1
 
     return updated
+
+
+# ── Edit / Delete ────────────────────────────────────────────────────────────
+
+def _pick_index(items: list, label_fn) -> int | None:
+    """Present a numbered list and return the chosen index, or None."""
+    if not items:
+        return None
+    choices = [f"{i+1}.  {label_fn(item)}" for i, item in enumerate(items)]
+    choices.append("Back")
+    choice = _select("Select entry:", choices=choices)
+    if not choice or choice == "Back":
+        return None
+    return int(choice.split(".")[0]) - 1
+
+
+def edit_delete_findings(target_name: str, meta: dict) -> dict:
+    """Top-level edit/delete menu — pick a category then an entry."""
+
+    SECTIONS = [
+        ("Emails",       "emails",        _label_email),
+        ("Social",       "social",        _label_social),
+        ("Aliases",      "aliases",       _label_alias),
+        ("Addresses",    "addresses",     _label_address),
+        ("Vehicles",     "vehicles",      _label_vehicle),
+        ("Domains",      "domains",       _label_domain),
+        ("Breaches",     "breaches",      _label_breach),
+        ("Notes",        "notes",         _label_note),
+        ("Relationships","relationships", _label_rel),
+        ("Timeline",     "timeline",      _label_event),
+    ]
+
+    while True:
+        console.print()
+        # Build menu showing counts
+        choices = []
+        for label, key, _ in SECTIONS:
+            count = len(meta.get(key, []))
+            if count:
+                choices.append(questionary.Choice(f"  {label:<16} ({count})", label))
+        if not choices:
+            console.print("[dim]  No findings to edit yet.[/dim]")
+            return meta
+        choices.append(questionary.Choice("  Back", "Back"))
+
+        section = _select("Edit / delete which section?", choices=choices)
+        if not section or section == "Back":
+            return meta
+
+        # Find the matching section
+        for label, key, label_fn in SECTIONS:
+            if label == section:
+                meta = _edit_section(target_name, meta, key, label_fn)
+                break
+
+    return meta
+
+
+def _edit_section(target_name: str, meta: dict, key: str, label_fn) -> dict:
+    """Pick an item within a section, then edit or delete it."""
+    items = meta.get(key, [])
+    if not items:
+        console.print("[dim]  Nothing here yet.[/dim]")
+        return meta
+
+    idx = _pick_index(items, label_fn)
+    if idx is None:
+        return meta
+
+    action = _select(
+        f"Action:",
+        choices=["  Edit", "  Delete", "  Back"]
+    )
+    if not action or "Back" in action:
+        return meta
+
+    if "Delete" in action:
+        entry = items[idx]
+        console.print(f"\n  [dim]{label_fn(entry)}[/dim]")
+        if _confirm("  Delete this entry?", default=False):
+            items.pop(idx)
+            meta[key] = items
+            write_all_files(target_name, meta)
+            console.print("  [green]✓[/green] Deleted")
+
+    elif "Edit" in action:
+        entry = items[idx]
+        edited = _edit_entry(key, entry)
+        if edited is not None:
+            items[idx] = edited
+            meta[key] = items
+            write_all_files(target_name, meta)
+            console.print("  [green]✓[/green] Saved")
+
+    return meta
+
+
+def _edit_entry(key: str, entry: dict) -> dict | None:
+    """Edit fields of an entry inline, returning updated dict."""
+    console.print()
+
+    if key == "emails":
+        entry["email"]    = _ask("Email",    default=entry.get("email",""))       or entry["email"]
+        entry["source"]   = _ask("Source",   default=entry.get("source",""))
+        entry["verified"] = _confirm("Verified?", default=entry.get("verified", False))
+        entry["notes"]    = _ask("Notes",    default=entry.get("notes",""))
+
+    elif key == "social":
+        entry["platform"] = _ask("Platform", default=entry.get("platform",""))   or entry["platform"]
+        entry["username"] = _ask("Username", default=entry.get("username",""))
+        entry["url"]      = _ask("URL",      default=entry.get("url",""))
+        entry["notes"]    = _ask("Notes",    default=entry.get("notes",""))
+
+    elif key == "aliases":
+        entry["alias"]      = _ask("Alias",    default=entry.get("alias",""))    or entry["alias"]
+        entry["context"]    = _select("Context:", choices=ALIAS_CONTEXTS) or entry.get("context","")
+        entry["platform"]   = _ask("Platform", default=entry.get("platform",""))
+        entry["url"]        = _ask("URL",      default=entry.get("url",""))
+        entry["confidence"] = _select("Confidence:", choices=CONFIDENCE_LEVELS) or entry.get("confidence","")
+        entry["source"]     = _ask("Source",   default=entry.get("source",""))
+        entry["notes"]      = _ask("Notes",    default=entry.get("notes",""))
+
+    elif key == "addresses":
+        entry["address"]    = _ask("Address",   default=entry.get("address","")) or entry["address"]
+        entry["type"]       = _select("Type:",  choices=ADDRESS_TYPES)           or entry.get("type","")
+        entry["date_from"]  = _ask("Date from", default=entry.get("date_from",""))
+        entry["date_to"]    = _ask("Date to",   default=entry.get("date_to",""))
+        entry["confidence"] = _select("Confidence:", choices=CONFIDENCE_LEVELS)  or entry.get("confidence","")
+        entry["source"]     = _ask("Source",    default=entry.get("source",""))
+        entry["notes"]      = _ask("Notes",     default=entry.get("notes",""))
+
+    elif key == "vehicles":
+        entry["plate"]    = _ask("Plate",  default=entry.get("plate",""))        or entry["plate"]
+        entry["type"]     = _select("Type:", choices=VEHICLE_TYPES)              or entry.get("type","")
+        entry["make"]     = _ask("Make",   default=entry.get("make",""))
+        entry["model"]    = _ask("Model",  default=entry.get("model",""))
+        entry["year"]     = _ask("Year",   default=entry.get("year",""))
+        entry["colour"]   = _ask("Colour", default=entry.get("colour",""))
+        entry["confidence"] = _select("Confidence:", choices=CONFIDENCE_LEVELS)  or entry.get("confidence","")
+        entry["source"]   = _ask("Source", default=entry.get("source",""))
+        entry["notes"]    = _ask("Notes",  default=entry.get("notes",""))
+
+    elif key == "domains":
+        entry["domain"]  = _ask("Domain", default=entry.get("domain",""))        or entry["domain"]
+        entry["type"]    = _select("Type:", choices=["domain","subdomain","ip","onion","Back"]) or entry.get("type","")
+        entry["source"]  = _ask("Source", default=entry.get("source",""))
+        entry["notes"]   = _ask("Notes",  default=entry.get("notes",""))
+
+    elif key == "breaches":
+        entry["name"]       = _ask("Breach name",  default=entry.get("name",""))  or entry["name"]
+        entry["date"]       = _ask("Date",         default=entry.get("date",""))
+        entry["data_types"] = _ask("Data types",   default=entry.get("data_types",""))
+        entry["source"]     = _ask("Source",       default=entry.get("source",""))
+
+    elif key == "notes":
+        entry["content"] = _ask("Note", default=entry.get("content",""))         or entry["content"]
+
+    elif key == "timeline":
+        entry["date"]   = _ask("Date",   default=entry.get("date",""))            or entry["date"]
+        entry["title"]  = _ask("Title",  default=entry.get("title",""))           or entry["title"]
+        entry["detail"] = _ask("Detail", default=entry.get("detail",""))
+        entry["source"] = _ask("Source", default=entry.get("source",""))
+
+    elif key == "relationships":
+        p = entry.get("person", {})
+        console.print(f"  [dim]Editing relationship with {p.get('name','?')}[/dim]")
+        entry["type"]          = _select("Relationship type:", choices=RELATIONSHIP_TYPES) or entry.get("type","")
+        p["notes"]             = _ask("Notes", default=p.get("notes",""))
+        entry["person"]        = p
+
+    return entry
+
+
+# ── Label helpers ─────────────────────────────────────────────────────────────
+
+def _label_email(e):
+    v = "✓" if e.get("verified") else "—"
+    return f"{e.get('email','?')}  [{v}]  {e.get('source','')}"
+
+def _label_social(e):
+    u = e.get("username") or "no username"
+    return f"{e.get('platform','?')}  {u}  {e.get('url','')}"
+
+def _label_alias(e):
+    return f"{e.get('alias','?')}  [{e.get('context','?')}]  {e.get('platform','')}"
+
+def _label_address(e):
+    return f"{e.get('address','?')}  [{e.get('type','?')}]  {e.get('date_from','')}→{e.get('date_to','')}"
+
+def _label_vehicle(e):
+    desc = " ".join(filter(None,[e.get("year"),e.get("colour"),e.get("make"),e.get("model")]))
+    return f"{e.get('plate','?')}  {desc}"
+
+def _label_domain(e):
+    return f"{e.get('domain','?')}  [{e.get('type','?')}]"
+
+def _label_breach(e):
+    return f"{e.get('name','?')}  {e.get('date','?')}"
+
+def _label_note(e):
+    content = e.get("content","")
+    return f"{e.get('date','?')}  {content[:60]}{'...' if len(content)>60 else ''}"
+
+def _label_rel(e):
+    p = e.get("person",{})
+    return f"{p.get('name','?')}  [{e.get('type','?')}]"
+
+def _label_event(e):
+    return f"{e.get('date','?')}  {e.get('title','?')}"
