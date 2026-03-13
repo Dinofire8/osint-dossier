@@ -1,8 +1,16 @@
-
-# Generated at runtime
+# ── OSINT data — NEVER commit ────────────────────────────────────────────────
+targets/
+cases/
+CASES.md
+INDEX.md
 network.canvas
 
-# Python
+# ── Python ───────────────────────────────────────────────────────────────────
+__pycache__/
 modules/__pycache__/
-INDEX.md
-targets/
+*.pyc
+*.pyo
+.env
+
+# ── Obsidian ─────────────────────────────────────────────────────────────────
+.obsidian/
