@@ -439,6 +439,7 @@ def menu_target_detail(target_name: str, meta: dict):
                 questionary.Choice("  ⚡  Run tools",    "tools_menu"),
                 questionary.Choice("  ✎  Edit / delete", "edit"),
                 questionary.Choice("  ▶  Show profile",  "show"),
+                questionary.Choice("  ⬇  Export PDF",    "export"),
                 questionary.Choice("  ←  Back",          "back"),
             ]
         )
@@ -450,10 +451,19 @@ def menu_target_detail(target_name: str, meta: dict):
         elif choice == "tools_menu":    meta = _menu_tools(target_name, meta)
         elif choice == "edit":          meta = edit_delete_findings(target_name, meta)
         elif choice == "show":          show_findings(target_name, meta)
+        elif choice == "export":        _export_pdf(target_name, meta)
         elif choice == "back":          break
 
 
-def _menu_identity(target_name: str, meta: dict) -> dict:
+def _export_pdf(target_name: str, meta: dict):
+    from modules.report import generate_dossier_pdf
+    console.print()
+    console.print(f"  [dim]Generating dossier PDF...[/dim]")
+    try:
+        path = generate_dossier_pdf(target_name, meta)
+        console.print(f"  [green]✓[/green] Saved to [cyan]{path}[/cyan]")
+    except Exception as e:
+        console.print(f"  [red]PDF generation failed: {e}[/red]")
     choice = _select(
         "Identity:",
         choices=[
