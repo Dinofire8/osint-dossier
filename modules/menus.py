@@ -24,7 +24,7 @@ from modules.findings import (
     sync_all_relationships,
     edit_delete_findings,
 )
-from modules.tools import run_theharvester, run_mosint, run_sherlock, run_h8mail, run_onionsearch
+from modules.tools import run_theharvester, run_mosint, run_sherlock, run_h8mail, run_onionsearch, run_phoneinfoga
 
 console = Console()
 
@@ -534,6 +534,7 @@ def _menu_tools(target_name: str, meta: dict) -> dict:
             "  mosint        — email OSINT",
             "  h8mail        — breach search",
             "  sherlock      — username hunt",
+            "  phoneinfoga   — phone OSINT",
             "  onionsearch   — dark web search",
             "  theHarvester  — domain recon",
             "  Back",
@@ -573,6 +574,31 @@ def _menu_tools(target_name: str, meta: dict) -> dict:
             username = _ask("Username to search")
         if username:
             meta = run_sherlock(target_name, username, meta)
+            write_all_files(target_name, meta)
+
+    elif choice and "phoneinfoga" in choice:
+        # Pre-populate from known phone numbers in facts and relationships
+        known_phones = []
+        if meta.get("facts", {}).get("Phone"):
+            known_phones.append(meta["facts"]["Phone"])
+        for r in meta.get("relationships", []):
+            p = r.get("person", {}).get("facts", {})
+            if p.get("Phone"):
+                known_phones.append(f"{r['person']['name']}: {p['Phone']}")
+
+        if known_phones:
+            phone = _select("Select number:", choices=known_phones + ["Enter manually", "Back"])
+            if phone == "Enter manually":
+                phone = _ask("Phone number (include country code e.g. +12025551234)")
+            elif phone == "Back":
+                phone = None
+            elif ":" in phone:
+                phone = phone.split(": ", 1)[1]  # strip "Name: " prefix
+        else:
+            phone = _ask("Phone number (include country code e.g. +12025551234)")
+
+        if phone:
+            meta = run_phoneinfoga(target_name, phone, meta)
             write_all_files(target_name, meta)
 
     elif choice and "onionsearch" in choice:

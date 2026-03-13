@@ -24,6 +24,7 @@ EXTERNAL_TOOLS = {
     "sherlock":     ("pip install sherlock-project --break-system-packages", False),
     "h8mail":       ("pip install h8mail --break-system-packages", False),
     "onionsearch":  ("pip install onionsearch --break-system-packages", False),
+    "phoneinfoga":  ("bash <( curl -sSL https://raw.githubusercontent.com/sundowndev/phoneinfoga/master/support/scripts/install )", False),
     "theHarvester": ("uv run theHarvester (from ~/tools/theHarvester)", True),
 }
 
