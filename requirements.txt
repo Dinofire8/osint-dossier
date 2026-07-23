@@ -3,4 +3,5 @@ questionary
 reportlab
 sherlock-project
 h8mail
+holehe
 onionsearch
