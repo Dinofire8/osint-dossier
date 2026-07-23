@@ -55,7 +55,7 @@ def run_theharvester(target_name: str, domain: str, meta: dict) -> dict:
             r"[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}", output
         )
         subdomains_found = re.findall(r"(?:[a-zA-Z0-9\-]+\.)+[a-zA-Z]{2,}", output)
-        subdomains_found = [s for s in subdomains_found if domain in s and s != domain]
+        subdomains_found = [s for s in subdomains_found if s != domain and s.endswith("." + domain)]
 
         existing_emails = {e["email"] for e in meta.get("emails", [])}
         for e in set(emails_found):
@@ -632,10 +632,20 @@ def run_phoneinfoga(target_name: str, phone: str, meta: dict) -> dict:
         console.print("[dim]Install: bash <( curl -sSL https://raw.githubusercontent.com/sundowndev/phoneinfoga/master/support/scripts/install )[/dim]")
         return meta
 
-    # phoneinfoga requires E164 format — add + if missing
+    # phoneinfoga requires E164 format (+<countrycode><number>)
     number = phone.strip()
-    if not number.startswith("+"):
-        number = "+" + number.lstrip("0")
+    if number.startswith("00"):
+        # "00" is the standard international dialing prefix — safe to convert to "+"
+        number = "+" + number[2:]
+    elif not number.startswith("+"):
+        # A bare domestic number (e.g. UK "07911123456") has no country code we can
+        # infer — guessing one (e.g. by stripping the trunk "0") silently queries the
+        # wrong country. Require the user to supply a country code instead.
+        console.print(
+            "[red]Phone number must include a country code (e.g. +44 7911 123456 or "
+            "00447911123456).[/red]"
+        )
+        return meta
 
     cmd = ["phoneinfoga", "scan", "-n", number]
     console.print(f"[dim]$ {' '.join(cmd)}[/dim]")

@@ -13,7 +13,7 @@ from rich.text import Text
 from rich import box
 
 from modules.config import BASE_DIR, TARGETS_DIR
-from modules.helpers import now, target_dir
+from modules.helpers import now, target_dir, slug
 from modules.meta import list_targets, list_target_names, load_meta
 from modules.markdown import write_all_files
 from modules.findings import (
@@ -350,6 +350,16 @@ def menu_new_target():
     name = _ask("[cyan]Target name[/cyan]")
     if not name:
         return
+
+    new_slug = slug(name)
+    if not new_slug:
+        console.print("[red]  Target name must contain at least one letter or number.[/red]")
+        return
+
+    if new_slug in list_targets():
+        console.print(f"[yellow]  A target already exists at that name ([bold]{new_slug}[/bold]).[/yellow]")
+        if not _confirm("  Overwrite it?", default=False):
+            return
 
     ttype = _select(
         "Type:",
@@ -767,7 +777,7 @@ def menu_cases():
 
 
 def _menu_new_case():
-    from modules.cases import write_case_files
+    from modules.cases import write_case_files, list_cases
     from modules.config import CASE_STATUSES
     from modules.helpers import now
     from modules.meta import list_target_names
@@ -777,6 +787,16 @@ def _menu_new_case():
     name = _ask("[cyan]Case name[/cyan]")
     if not name:
         return
+
+    new_slug = slug(name)
+    if not new_slug:
+        console.print("[red]  Case name must contain at least one letter or number.[/red]")
+        return
+
+    if new_slug in list_cases():
+        console.print(f"[yellow]  A case already exists at that name ([bold]{new_slug}[/bold]).[/yellow]")
+        if not _confirm("  Overwrite it?", default=False):
+            return
 
     status   = _select("Status:", choices=CASE_STATUSES)
     if not status:

@@ -765,7 +765,9 @@ def _edit_entry(key: str, entry: dict) -> dict | None:
 
     elif key == "domains":
         entry["domain"]  = _ask("Domain", default=entry.get("domain",""))        or entry["domain"]
-        entry["type"]    = _select("Type:", choices=["domain","subdomain","ip","onion","Back"]) or entry.get("type","")
+        new_dtype = _select("Type:", choices=["domain","subdomain","ip","onion","Back"])
+        if new_dtype and new_dtype != "Back":
+            entry["type"] = new_dtype
         entry["source"]  = _ask("Source", default=entry.get("source",""))
         entry["notes"]   = _ask("Notes",  default=entry.get("notes",""))
 
