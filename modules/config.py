@@ -4,7 +4,7 @@ config.py — constants and configuration
 
 from pathlib import Path
 
-BASE_DIR    = Path.home() / "osint-dossier"
+BASE_DIR    = Path(__file__).resolve().parent.parent
 TARGETS_DIR = BASE_DIR / "targets"
 CASES_DIR   = BASE_DIR / "cases"
 INDEX_FILE  = BASE_DIR / "INDEX.md"

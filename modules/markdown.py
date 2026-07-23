@@ -8,24 +8,10 @@ from modules.meta import list_targets, load_meta
 
 
 def build_index_md(target_name: str, meta: dict) -> str:
-    s = slug(target_name)
     lines = [
         header(target_name, meta),
         f"> OSINT Dossier — {meta.get('type', 'person').title()}",
         f"> Created: {meta.get('created', now())}",
-        "",
-        "## Linked Notes",
-        "",
-        f"- [[{s}/emails|Emails]]",
-        f"- [[{s}/domains|Domains]]",
-        f"- [[{s}/social|Social Media]]",
-        f"- [[{s}/aliases|Aliases & Usernames]]",
-        f"- [[{s}/addresses|Known Addresses]]",
-        f"- [[{s}/physical|Physical Description & Vehicles]]",
-        f"- [[{s}/timeline|Timeline]]",
-        f"- [[{s}/breaches|Breaches]]",
-        f"- [[{s}/notes|Notes]]",
-        f"- [[{s}/relationships|Relationships]]",
         "",
         "## Summary",
         "",
@@ -42,217 +28,72 @@ def build_index_md(target_name: str, meta: dict) -> str:
     else:
         lines.append("_No facts recorded yet._")
 
-    lines += ["", "## Relationships", ""]
-    rels = meta.get("relationships", [])
-    if rels:
-        for r in rels:
-            p = r.get("person", {})
-            name = p.get("name", r.get("target", "Unknown"))
-            lines.append(f"- **{name}** — _{r.get('type', '?')}_")
-    else:
-        lines.append("_No relationships mapped yet._")
-
-    lines += ["", "---", f"_Last updated: {now()}_"]
-    return "\n".join(lines)
-
-
-def build_emails_md(target_name: str, meta: dict) -> str:
-    lines = [
-        header(f"{target_name} — Emails", meta),
-        f"**Target:** {wikilink(target_name)}",
-        "",
-        "## Email Addresses",
-        "",
+    # ── Emails ────────────────────────────────────────────────────────────────
+    lines += [
+        "", "## Emails", "",
         "| Email | Source | Verified | Notes |",
         "|-------|--------|----------|-------|",
     ]
-    for e in meta.get("emails", []):
-        verified = "yes" if e.get("verified") else "unconfirmed"
-        lines.append(
-            f"| `{e['email']}` | {e.get('source', '?')} | {verified} | {e.get('notes', '')} |"
-        )
+    emails = meta.get("emails", [])
+    if emails:
+        for e in emails:
+            verified = "yes" if e.get("verified") else "unconfirmed"
+            lines.append(
+                f"| `{e['email']}` | {e.get('source', '?')} | {verified} | {e.get('notes', '')} |"
+            )
+    else:
+        lines.append("_No emails recorded yet._")
+
+    # ── Domains ───────────────────────────────────────────────────────────────
     lines += [
-        "",
-        "## Related",
-        f"- {wikilink(target_name)}",
-        f"- [[{slug(target_name)}/breaches|Breaches]]",
-    ]
-    return "\n".join(lines)
-
-
-def build_domains_md(target_name: str, meta: dict) -> str:
-    lines = [
-        header(f"{target_name} — Domains", meta),
-        f"**Target:** {wikilink(target_name)}",
-        "",
-        "## Domains & Subdomains",
-        "",
+        "", "## Domains & Infrastructure", "",
         "| Domain | Type | Source | Notes |",
         "|--------|------|--------|-------|",
     ]
-    for d in meta.get("domains", []):
-        lines.append(
-            f"| `{d['domain']}` | {d.get('type', 'domain')} | {d.get('source', '?')} | {d.get('notes', '')} |"
-        )
+    domains = meta.get("domains", [])
+    if domains:
+        for d in domains:
+            lines.append(
+                f"| `{d['domain']}` | {d.get('type', 'domain')} | {d.get('source', '?')} | {d.get('notes', '')} |"
+            )
+    else:
+        lines.append("_No domains recorded yet._")
+
+    # ── Social Media ──────────────────────────────────────────────────────────
     lines += [
-        "",
-        "## Related",
-        f"- {wikilink(target_name)}",
-        f"- [[{slug(target_name)}/emails|Emails]]",
-    ]
-    return "\n".join(lines)
-
-
-def build_social_md(target_name: str, meta: dict) -> str:
-    lines = [
-        header(f"{target_name} — Social Media", meta),
-        f"**Target:** {wikilink(target_name)}",
-        "",
-        "## Social Media Profiles",
-        "",
+        "", "## Social Media", "",
         "| Platform | Username | URL | Notes |",
         "|----------|----------|-----|-------|",
     ]
-    for s in meta.get("social", []):
-        url = s.get("url", "")
-        url_md = f"[link]({url})" if url else ""
-        lines.append(
-            f"| {s['platform']} | `{s.get('username', '')}` | {url_md} | {s.get('notes', '')} |"
-        )
-    lines += [
-        "",
-        "## Related",
-        f"- {wikilink(target_name)}",
-    ]
-    return "\n".join(lines)
-
-
-def build_breaches_md(target_name: str, meta: dict) -> str:
-    lines = [
-        header(f"{target_name} — Breaches", meta),
-        f"**Target:** {wikilink(target_name)}",
-        "",
-        "## Data Breaches",
-        "",
-        "| Breach | Date | Data Types | Source |",
-        "|--------|------|------------|--------|",
-    ]
-    for b in meta.get("breaches", []):
-        lines.append(
-            f"| **{b['name']}** | {b.get('date', '?')} | {b.get('data_types', '?')} | {b.get('source', 'manual')} |"
-        )
-    lines += [
-        "",
-        "## Related",
-        f"- {wikilink(target_name)}",
-        f"- [[{slug(target_name)}/emails|Emails]]",
-        "",
-        "> Breach data sourced from HIBP, Dehashed, and public breach notifications.",
-    ]
-    return "\n".join(lines)
-
-
-def build_notes_md(target_name: str, meta: dict) -> str:
-    lines = [
-        header(f"{target_name} — Notes", meta),
-        f"**Target:** {wikilink(target_name)}",
-        "",
-        "## Investigation Notes",
-        "",
-    ]
-    for n in meta.get("notes", []):
-        lines.append(f"### {n['date']}")
-        lines.append(f"{n['content']}")
-        lines.append("")
-    lines += ["---", f"_Last updated: {now()}_"]
-    return "\n".join(lines)
-
-
-def build_relationships_md(target_name: str, meta: dict) -> str:
-    lines = [
-        header(f"{target_name} — Relationships", meta),
-        f"**Target:** {wikilink(target_name)}",
-        "",
-        "## Network",
-        "",
-        "> Tip: Open the canvas file or Graph View to visualise connections.",
-        "",
-    ]
-
-    rels = meta.get("relationships", [])
-    if not rels:
-        lines.append("_No relationships mapped yet._")
+    social = meta.get("social", [])
+    if social:
+        for s in social:
+            url = s.get("url", "")
+            url_md = f"[link]({url})" if url else ""
+            lines.append(
+                f"| {s['platform']} | `{s.get('username', '')}` | {url_md} | {s.get('notes', '')} |"
+            )
     else:
-        for r in rels:
-            p = r.get("person", {})
-            name = p.get("name", r.get("target", "Unknown"))
-            rel_type = r.get("type", "?")
+        lines.append("_No social profiles recorded yet._")
 
-            lines += [f"### {name} — _{rel_type}_", ""]
-
-            facts = p.get("facts", {})
-            if facts:
-                for k, v in facts.items():
-                    lines.append(f"- **{k}**: {v}")
-                lines.append("")
-
-            emails = p.get("emails", [])
-            if emails:
-                lines.append("**Emails:**")
-                for e in emails:
-                    lines.append(f"- `{e['email']}`")
-                lines.append("")
-
-            social = p.get("social", [])
-            if social:
-                lines.append("**Social:**")
-                for s in social:
-                    url_part = f" — [{s['url']}]({s['url']})" if s.get("url") else ""
-                    lines.append(f"- {s['platform']}: @{s.get('username', '')}{url_part}")
-                lines.append("")
-
-            if p.get("notes"):
-                lines.append(f"**Notes:** {p['notes']}")
-                lines.append("")
-
-            lines.append(f"_Added: {r.get('added', '?')}_")
-            lines.append("")
-            lines.append("---")
-            lines.append("")
-
-    return "\n".join(lines)
-
-
-def build_aliases_md(target_name: str, meta: dict) -> str:
-    lines = [
-        header(f"{target_name} — Aliases & Usernames", meta),
-        f"**Target:** {wikilink(target_name)}",
-        "",
-        "## Known Aliases",
-        "",
+    # ── Aliases ───────────────────────────────────────────────────────────────
+    lines += [
+        "", "## Aliases & Usernames", "",
         "| Alias | Context | Platform | Confidence | Source |",
         "|-------|---------|----------|------------|--------|",
     ]
-    for a in meta.get("aliases", []):
-        url = f"[link]({a['url']})" if a.get("url") else ""
-        alias_str = f"[{a['alias']}]({a['url']})" if a.get("url") else a["alias"]
-        lines.append(
-            f"| `{alias_str}` | {a.get('context','?')} | {a.get('platform','')} | {a.get('confidence','?')} | {a.get('source','?')} |"
-        )
-    if not meta.get("aliases"):
+    aliases = meta.get("aliases", [])
+    if aliases:
+        for a in aliases:
+            alias_str = f"[{a['alias']}]({a['url']})" if a.get("url") else a["alias"]
+            lines.append(
+                f"| `{alias_str}` | {a.get('context','?')} | {a.get('platform','')} | {a.get('confidence','?')} | {a.get('source','?')} |"
+            )
+    else:
         lines.append("_No aliases recorded yet._")
-    lines += ["", f"- {wikilink(target_name)}"]
-    return "\n".join(lines)
 
-
-def build_addresses_md(target_name: str, meta: dict) -> str:
-    lines = [
-        header(f"{target_name} — Known Addresses", meta),
-        f"**Target:** {wikilink(target_name)}",
-        "",
-        "## Address History",
-        "",
-    ]
+    # ── Known Addresses ───────────────────────────────────────────────────────
+    lines += ["", "## Known Addresses", ""]
     addrs = meta.get("addresses", [])
     if addrs:
         for a in addrs:
@@ -267,18 +108,9 @@ def build_addresses_md(target_name: str, meta: dict) -> str:
             lines.append("")
     else:
         lines.append("_No addresses recorded yet._")
-    lines += ["", f"- {wikilink(target_name)}"]
-    return "\n".join(lines)
 
-
-def build_physical_md(target_name: str, meta: dict) -> str:
-    lines = [
-        header(f"{target_name} — Physical Description", meta),
-        f"**Target:** {wikilink(target_name)}",
-        "",
-        "## Physical Description",
-        "",
-    ]
+    # ── Physical Description ──────────────────────────────────────────────────
+    lines += ["", "## Physical Description", ""]
     p = meta.get("physical", {})
     if p:
         field_labels = [
@@ -294,12 +126,13 @@ def build_physical_md(target_name: str, meta: dict) -> str:
     else:
         lines.append("_No physical description recorded yet._")
 
-    vehicles = meta.get("vehicles", [])
+    # ── Vehicles ──────────────────────────────────────────────────────────────
     lines += ["", "## Vehicles", ""]
+    vehicles = meta.get("vehicles", [])
     if vehicles:
         for v in vehicles:
             plate = v.get("plate", "?")
-            desc  = " ".join(filter(None, [v.get("year"), v.get("colour"), v.get("make"), v.get("model")]))
+            desc = " ".join(filter(None, [v.get("year"), v.get("colour"), v.get("make"), v.get("model")]))
             lines += [
                 f"### {plate} — {desc}",
                 f"- **Type:** {v.get('type','?')}",
@@ -313,25 +146,27 @@ def build_physical_md(target_name: str, meta: dict) -> str:
     else:
         lines.append("_No vehicles recorded yet._")
 
-    lines += ["", f"- {wikilink(target_name)}"]
-    return "\n".join(lines)
-
-
-def build_timeline_md(target_name: str, meta: dict) -> str:
-    lines = [
-        header(f"{target_name} — Timeline", meta),
-        f"**Target:** {wikilink(target_name)}",
-        "",
-        "## Event Timeline",
-        "",
+    # ── Data Breaches ─────────────────────────────────────────────────────────
+    lines += [
+        "", "## Data Breaches", "",
+        "| Breach | Date | Data Types | Source |",
+        "|--------|------|------------|--------|",
     ]
+    breaches = meta.get("breaches", [])
+    if breaches:
+        for b in breaches:
+            lines.append(
+                f"| **{b['name']}** | {b.get('date', '?')} | {b.get('data_types', '?')} | {b.get('source', 'manual')} |"
+            )
+    else:
+        lines.append("_No breaches recorded yet._")
+
+    # ── Timeline ──────────────────────────────────────────────────────────────
+    lines += ["", "## Timeline", ""]
     events = sorted(meta.get("timeline", []), key=lambda e: e.get("date", ""))
     if events:
         for e in events:
-            lines += [
-                f"### {e['date']} — {e['title']}",
-                "",
-            ]
+            lines += [f"### {e['date']} — {e['title']}", ""]
             if e.get("detail"):
                 lines.append(f"{e['detail']}")
                 lines.append("")
@@ -339,32 +174,74 @@ def build_timeline_md(target_name: str, meta: dict) -> str:
             lines.append("")
     else:
         lines.append("_No events logged yet._")
-    lines += ["", f"- {wikilink(target_name)}"]
+
+    # ── Relationships ─────────────────────────────────────────────────────────
+    lines += [
+        "", "## Relationships", "",
+        "> Tip: Open the canvas file or Graph View to visualise connections.", "",
+    ]
+    rels = meta.get("relationships", [])
+    if not rels:
+        lines.append("_No relationships mapped yet._")
+    else:
+        for r in rels:
+            rp = r.get("person", {})
+            name = rp.get("name", r.get("target", "Unknown"))
+            rel_type = r.get("type", "?")
+            lines += [f"### {name} — _{rel_type}_", ""]
+
+            rfacts = rp.get("facts", {})
+            if rfacts:
+                for k, v in rfacts.items():
+                    lines.append(f"- **{k}**: {v}")
+                lines.append("")
+
+            remails = rp.get("emails", [])
+            if remails:
+                lines.append("**Emails:**")
+                for e in remails:
+                    lines.append(f"- `{e['email']}`")
+                lines.append("")
+
+            rsocial = rp.get("social", [])
+            if rsocial:
+                lines.append("**Social:**")
+                for s in rsocial:
+                    url_part = f" — [{s['url']}]({s['url']})" if s.get("url") else ""
+                    lines.append(f"- {s['platform']}: @{s.get('username', '')}{url_part}")
+                lines.append("")
+
+            if rp.get("notes"):
+                lines.append(f"**Notes:** {rp['notes']}")
+                lines.append("")
+
+            lines.append(f"_Added: {r.get('added', '?')}_")
+            lines.append("")
+            lines.append("---")
+            lines.append("")
+
+    # ── Notes ─────────────────────────────────────────────────────────────────
+    lines += ["", "## Notes", ""]
+    notes = meta.get("notes", [])
+    if notes:
+        for n in notes:
+            lines.append(f"### {n['date']}")
+            lines.append(f"{n['content']}")
+            lines.append("")
+    else:
+        lines.append("_No notes recorded yet._")
+
+    lines += ["", "---", f"_Last updated: {now()}_"]
     return "\n".join(lines)
 
 
 def write_all_files(target_name: str, meta: dict):
-    """Write all markdown files and metadata for a target."""
+    """Write the consolidated markdown file and metadata for a target."""
     d = target_dir(target_name)
     d.mkdir(parents=True, exist_ok=True)
     (d / "raw").mkdir(exist_ok=True)
 
-    files = {
-        "index.md":         build_index_md(target_name, meta),
-        "emails.md":        build_emails_md(target_name, meta),
-        "domains.md":       build_domains_md(target_name, meta),
-        "social.md":        build_social_md(target_name, meta),
-        "breaches.md":      build_breaches_md(target_name, meta),
-        "notes.md":         build_notes_md(target_name, meta),
-        "relationships.md": build_relationships_md(target_name, meta),
-        "aliases.md":       build_aliases_md(target_name, meta),
-        "addresses.md":     build_addresses_md(target_name, meta),
-        "physical.md":      build_physical_md(target_name, meta),
-        "timeline.md":      build_timeline_md(target_name, meta),
-    }
-
-    for filename, content in files.items():
-        (d / filename).write_text(content)
+    (d / "index.md").write_text(build_index_md(target_name, meta))
 
     from modules.meta import save_meta
     from modules.canvas_gen import generate_target_canvas, generate_global_canvas
