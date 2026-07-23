@@ -426,7 +426,7 @@ def run_h8mail(target_name: str, email: str, meta: dict) -> dict:
     console.print(f"[dim]$ {' '.join(cmd)}[/dim]")
 
     try:
-        _run_with_spinner(cmd, timeout=60, label=f"Searching breach databases for {email}...")
+        result = _run_with_spinner(cmd, timeout=60, label=f"Searching breach databases for {email}...")
 
         if out_file.exists():
             try:
