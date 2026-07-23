@@ -23,6 +23,7 @@ EXTERNAL_TOOLS = {
     "mosint":       ("go install github.com/alpkeskin/mosint/v3/cmd/mosint@latest", False),
     "sherlock":     ("pip install sherlock-project --break-system-packages", False),
     "h8mail":       ("pip install h8mail --break-system-packages", False),
+    "holhe":        ("pip install holehe --break-system-packages", False),
     "onionsearch":  ("pip install onionsearch --break-system-packages", False),
     "phoneintel":   ("pip install phoneintel", False),
     "theHarvester": ("uv run theHarvester (from ~/tools/theHarvester)", True),

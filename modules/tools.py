@@ -620,6 +620,62 @@ def run_onionsearch(target_name: str, query: str, meta: dict) -> dict:
     return meta
 
 
+def run_holhe(target_name: str, email: str, meta: dict) -> dict:
+    """Run holhe against an email and add discovered platform accounts to social."""
+    import shutil
+    console.print(f"\n[cyan]Running holhe on {email}...[/cyan]")
+    raw_dir = target_dir(target_name) / "raw"
+    raw_dir.mkdir(parents=True, exist_ok=True)
+
+    if not shutil.which("holhe"):
+        console.print("[red]holhe not found.[/red]")
+        console.print("[dim]Install: pip install holehe --break-system-packages[/dim]")
+        return meta
+
+    cmd = ["holhe", email]
+    console.print(f"[dim]$ {' '.join(cmd)}[/dim]")
+
+    try:
+        result = _run_with_spinner(cmd, timeout=120, label=f"Checking platforms for {email}...")
+        output = result.stdout or ""
+
+        out_file = raw_dir / f"holhe-{slug(email)}.txt"
+        out_file.write_text(output)
+
+        # Parse lines like: [+] twitter.com : Used
+        found = re.findall(r"\[\+\]\s+(\S+)\s*:\s*Used", output, re.IGNORECASE)
+
+        existing_platforms = {s.get("platform", "").lower() for s in meta.get("social", [])}
+        added = []
+        for site in found:
+            platform = site.replace(".com", "").replace(".net", "").replace(".org", "").strip()
+            if platform.lower() not in existing_platforms:
+                meta.setdefault("social", []).append({
+                    "platform": platform.capitalize(),
+                    "username": "",
+                    "url": f"https://{site}",
+                    "notes": f"Account exists for {email} (confirmed by holhe — username unknown)",
+                    "added": now(),
+                })
+                existing_platforms.add(platform.lower())
+                added.append(platform)
+
+        if added:
+            console.print(f"  [green]✓[/green] Found accounts on: {', '.join(added)}")
+        else:
+            console.print("  [dim]No accounts found[/dim]")
+        console.print(f"  [dim]Raw output: {out_file}[/dim]")
+
+    except FileNotFoundError:
+        console.print("[red]holhe not found[/red]")
+    except subprocess.TimeoutExpired:
+        console.print("[yellow]holhe timed out after 120s[/yellow]")
+    except Exception as e:
+        console.print(f"[red]Error running holhe: {e}[/red]")
+
+    return meta
+
+
 PHONEINTEL_BIN = Path.home() / "Tools" / "phoneIntel" / ".venv" / "bin" / "phoneintel"
 
 

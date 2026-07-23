@@ -24,7 +24,7 @@ from modules.findings import (
     sync_all_relationships,
     edit_delete_findings,
 )
-from modules.tools import run_theharvester, run_mosint, run_sherlock, run_h8mail, run_onionsearch, run_phoneintel
+from modules.tools import run_theharvester, run_mosint, run_sherlock, run_h8mail, run_holhe, run_onionsearch, run_phoneintel
 
 console = Console()
 
@@ -531,81 +531,163 @@ def _menu_intel(target_name: str, meta: dict) -> dict:
     return meta
 
 
-def _menu_tools(target_name: str, meta: dict) -> dict:
-    choice = _select(
-        "Tools:",
-        choices=[
-            "  mosint        — email OSINT",
-            "  h8mail        — breach search",
-            "  sherlock      — username hunt",
-            "  phoneintel    — phone OSINT",
-            "  onionsearch   — dark web search",
-            "  theHarvester  — domain recon",
-            "  Back",
-        ]
-    )
+def _pick_email(meta: dict) -> str | None:
+    emails = [e["email"] for e in meta.get("emails", [])]
+    if emails:
+        choice = _select("Select email:", choices=emails + ["Enter manually", "Back"])
+        if choice == "Back" or choice is None:
+            return None
+        if choice == "Enter manually":
+            return _ask("Email address") or None
+        return choice
+    return _ask("Email address") or None
 
-    if choice and "mosint" in choice:
-        emails = [e["email"] for e in meta.get("emails", [])]
-        email  = (_select("Select email:", choices=emails + ["Back"])
-                  if emails else _ask("Email to scan"))
-        if email and email != "Back":
+
+def _pick_username(meta: dict) -> str | None:
+    known = list({
+        a["alias"] for a in meta.get("aliases", [])
+        if a.get("context") in ("username", "gamertag", "forum handle")
+    } | {
+        s["username"] for s in meta.get("social", []) if s.get("username")
+    })
+    if known:
+        choice = _select("Select username:", choices=known + ["Enter manually", "Back"])
+        if choice == "Back" or choice is None:
+            return None
+        if choice == "Enter manually":
+            return _ask("Username") or None
+        return choice
+    return _ask("Username") or None
+
+
+def _pick_phone(meta: dict) -> str | None:
+    known = []
+    if meta.get("facts", {}).get("Phone"):
+        known.append(meta["facts"]["Phone"])
+    for r in meta.get("relationships", []):
+        p = r.get("person", {}).get("facts", {})
+        if p.get("Phone"):
+            known.append(f"{r['person']['name']}: {p['Phone']}")
+    if known:
+        choice = _select("Select number:", choices=known + ["Enter manually", "Back"])
+        if choice == "Back" or choice is None:
+            return None
+        if choice == "Enter manually":
+            return _ask("Phone number (include country code e.g. +12025551234)") or None
+        return choice.split(": ", 1)[1] if ":" in choice else choice
+    return _ask("Phone number (include country code e.g. +12025551234)") or None
+
+
+def _menu_tools_email(target_name: str, meta: dict) -> dict:
+    while True:
+        choice = _select(
+            "Email tools:",
+            choices=[
+                "  mosint   — full email OSINT (breaches, socials, DNS)",
+                "  h8mail   — breach database search",
+                "  holhe    — platform account checker",
+                "  Back",
+            ]
+        )
+        if not choice or "Back" in choice:
+            break
+
+        email = _pick_email(meta)
+        if not email:
+            continue
+
+        if "mosint" in choice:
             meta = run_mosint(target_name, email, meta)
-            write_all_files(target_name, meta)
-
-    elif choice and "h8mail" in choice:
-        emails = [e["email"] for e in meta.get("emails", [])]
-        email  = (_select("Select email:", choices=emails + ["Back"])
-                  if emails else _ask("Email to scan"))
-        if email and email != "Back":
+        elif "h8mail" in choice:
             meta = run_h8mail(target_name, email, meta)
-            write_all_files(target_name, meta)
+        elif "holhe" in choice:
+            meta = run_holhe(target_name, email, meta)
+        write_all_files(target_name, meta)
 
-    elif choice and "sherlock" in choice:
-        known = list({
-            a["alias"] for a in meta.get("aliases", [])
-            if a.get("context") in ("username", "gamertag", "forum handle")
-        } | {
-            s["username"] for s in meta.get("social", []) if s.get("username")
-        })
-        if known:
-            username = _select("Select username:", choices=known + ["Enter manually", "Back"])
-            if username == "Enter manually":
-                username = _ask("Username")
-            elif username == "Back":
-                username = None
-        else:
-            username = _ask("Username to search")
-        if username:
+    return meta
+
+
+def _menu_tools_username(target_name: str, meta: dict) -> dict:
+    while True:
+        choice = _select(
+            "Username tools:",
+            choices=[
+                "  sherlock  — hunt username across platforms",
+                "  Back",
+            ]
+        )
+        if not choice or "Back" in choice:
+            break
+
+        username = _pick_username(meta)
+        if not username:
+            continue
+
+        if "sherlock" in choice:
             meta = run_sherlock(target_name, username, meta)
-            write_all_files(target_name, meta)
+        write_all_files(target_name, meta)
 
-    elif choice and "phoneintel" in choice:
-        # Pre-populate from known phone numbers in facts and relationships
-        known_phones = []
-        if meta.get("facts", {}).get("Phone"):
-            known_phones.append(meta["facts"]["Phone"])
-        for r in meta.get("relationships", []):
-            p = r.get("person", {}).get("facts", {})
-            if p.get("Phone"):
-                known_phones.append(f"{r['person']['name']}: {p['Phone']}")
+    return meta
 
-        if known_phones:
-            phone = _select("Select number:", choices=known_phones + ["Enter manually", "Back"])
-            if phone == "Enter manually":
-                phone = _ask("Phone number (include country code e.g. +12025551234)")
-            elif phone == "Back":
-                phone = None
-            elif ":" in phone:
-                phone = phone.split(": ", 1)[1]  # strip "Name: " prefix
-        else:
-            phone = _ask("Phone number (include country code e.g. +12025551234)")
 
-        if phone:
+def _menu_tools_phone(target_name: str, meta: dict) -> dict:
+    while True:
+        choice = _select(
+            "Phone tools:",
+            choices=[
+                "  phoneintel  — carrier, location, account check",
+                "  Back",
+            ]
+        )
+        if not choice or "Back" in choice:
+            break
+
+        phone = _pick_phone(meta)
+        if not phone:
+            continue
+
+        if "phoneintel" in choice:
             meta = run_phoneintel(target_name, phone, meta)
-            write_all_files(target_name, meta)
+        write_all_files(target_name, meta)
 
-    elif choice and "onionsearch" in choice:
+    return meta
+
+
+def _menu_tools_domain(target_name: str, meta: dict) -> dict:
+    while True:
+        choice = _select(
+            "Domain tools:",
+            choices=[
+                "  theHarvester  — emails, subdomains, hosts",
+                "  Back",
+            ]
+        )
+        if not choice or "Back" in choice:
+            break
+
+        domain = _ask("Domain to scan (e.g. example.com)")
+        if not domain:
+            continue
+
+        if "Harvester" in choice:
+            meta = run_theharvester(target_name, domain, meta)
+        write_all_files(target_name, meta)
+
+    return meta
+
+
+def _menu_tools_darkweb(target_name: str, meta: dict) -> dict:
+    while True:
+        choice = _select(
+            "Dark web tools:",
+            choices=[
+                "  onionsearch  — search dark web via Tor",
+                "  Back",
+            ]
+        )
+        if not choice or "Back" in choice:
+            break
+
         name      = meta.get("name", "")
         emails    = [e["email"] for e in meta.get("emails", [])]
         aliases   = [a["alias"] for a in meta.get("aliases", [])]
@@ -617,20 +699,40 @@ def _menu_tools(target_name: str, meta: dict) -> dict:
             )
             if query == "Enter custom query":
                 query = _ask("Search query")
-            elif query == "Back":
-                query = None
+            elif query == "Back" or query is None:
+                continue
         else:
             query = _ask("Search query (name, email, username...)")
-        if query:
-            console.print(f"\n  [dim]Requires Tor: sudo systemctl start tor[/dim]")
-            meta = run_onionsearch(target_name, query, meta)
-            write_all_files(target_name, meta)
+        if not query:
+            continue
 
-    elif choice and "Harvester" in choice:
-        domain = _ask("Domain to scan")
-        if domain:
-            meta = run_theharvester(target_name, domain, meta)
-            write_all_files(target_name, meta)
+        console.print(f"\n  [dim]Requires Tor: sudo systemctl start tor[/dim]")
+        meta = run_onionsearch(target_name, query, meta)
+        write_all_files(target_name, meta)
+
+    return meta
+
+
+def _menu_tools(target_name: str, meta: dict) -> dict:
+    while True:
+        choice = _select(
+            "Tools:",
+            choices=[
+                "  Email     — mosint · h8mail · holhe",
+                "  Username  — sherlock",
+                "  Phone     — phoneintel",
+                "  Domain    — theHarvester",
+                "  Dark Web  — onionsearch",
+                "  Back",
+            ]
+        )
+        if not choice or "Back" in choice:
+            break
+        elif "Email"    in choice: meta = _menu_tools_email(target_name, meta)
+        elif "Username" in choice: meta = _menu_tools_username(target_name, meta)
+        elif "Phone"    in choice: meta = _menu_tools_phone(target_name, meta)
+        elif "Domain"   in choice: meta = _menu_tools_domain(target_name, meta)
+        elif "Dark Web" in choice: meta = _menu_tools_darkweb(target_name, meta)
 
     return meta
 

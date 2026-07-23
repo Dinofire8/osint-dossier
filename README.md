@@ -75,6 +75,7 @@ osint-dossier/
 | [theHarvester](https://github.com/laramies/theHarvester) | Domain / email recon | `git clone` + `uv sync` |
 | [sherlock](https://github.com/sherlock-project/sherlock) | Username search | included in `requirements.txt` |
 | [h8mail](https://github.com/khast3x/h8mail) | Breach hunting | included in `requirements.txt` |
+| [holhe](https://github.com/megadose/holehe) | Platform account checker (email) | included in `requirements.txt` |
 | [onionsearch](https://github.com/megadose/OnionSearch) | Dark web search | included in `requirements.txt` |
 | [phoneintel](https://github.com/rdegges/phoneintel) | Phone OSINT | `pip install phoneintel` |
 
