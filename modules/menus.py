@@ -464,7 +464,6 @@ def _export_pdf(target_name: str, meta: dict):
         console.print(f"  [green]✓[/green] Saved to [cyan]{path}[/cyan]")
     except Exception as e:
         console.print(f"  [red]PDF generation failed: {e}[/red]")
-    return meta
 
 
 def _menu_identity(target_name: str, meta: dict) -> dict:
