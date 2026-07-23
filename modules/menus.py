@@ -24,7 +24,7 @@ from modules.findings import (
     sync_all_relationships,
     edit_delete_findings,
 )
-from modules.tools import run_theharvester, run_mosint, run_sherlock, run_h8mail, run_holhe, run_onionsearch, run_phoneintel
+from modules.tools import run_theharvester, run_mosint, run_sherlock, run_h8mail, run_holehe, run_onionsearch, run_phoneintel
 
 console = Console()
 
@@ -442,6 +442,7 @@ def menu_target_detail(target_name: str, meta: dict):
         choice = _select(
             "Section:",
             choices=[
+                questionary.Choice("  ⚡  Run complete auto-scan", "autoscan"),
                 questionary.Choice("  ◈  Identity",     "identity"),
                 questionary.Choice("  ◉  Digital",       "digital"),
                 questionary.Choice("  ◈  Physical",      "physical_menu"),
@@ -454,7 +455,8 @@ def menu_target_detail(target_name: str, meta: dict):
             ]
         )
 
-        if   choice == "identity":      meta = _menu_identity(target_name, meta)
+        if   choice == "autoscan":      meta = _menu_auto_scan(target_name, meta)
+        elif choice == "identity":      meta = _menu_identity(target_name, meta)
         elif choice == "digital":       meta = _menu_digital(target_name, meta)
         elif choice == "physical_menu": meta = _menu_physical(target_name, meta)
         elif choice == "intel":         meta = _menu_intel(target_name, meta)
@@ -472,8 +474,66 @@ def _export_pdf(target_name: str, meta: dict):
     try:
         path = generate_dossier_pdf(target_name, meta)
         console.print(f"  [green]✓[/green] Saved to [cyan]{path}[/cyan]")
+        console.print(f"  [bold green]Export complete.[/bold green]")
     except Exception as e:
         console.print(f"  [red]PDF generation failed: {e}[/red]")
+
+
+def _menu_auto_scan(target_name: str, meta: dict) -> dict:
+    from modules.tools import run_auto_scan
+    from modules.report import generate_dossier_pdf
+
+    name = meta.get("name", target_name)
+    console.print()
+    console.rule(f"[bold cyan]Run complete auto-scan — {name}[/bold cyan]")
+
+    known_emails = [e["email"] for e in meta.get("emails", [])]
+    if known_emails:
+        console.print(f"  [dim]Known emails:[/dim] {', '.join(known_emails)}")
+    extra_email = _ask("  Add another email? (optional, blank to skip)", default="")
+
+    known_usernames = list({
+        a["alias"] for a in meta.get("aliases", [])
+        if a.get("context") in ("username", "gamertag", "forum handle")
+    } | {
+        s["username"] for s in meta.get("social", []) if s.get("username")
+    })
+    if known_usernames:
+        console.print(f"  [dim]Known usernames:[/dim] {', '.join(known_usernames)}")
+    extra_username = _ask("  Add another username/handle? (optional, blank to skip)", default="")
+
+    known_phone = meta.get("facts", {}).get("Phone")
+    if known_phone:
+        console.print(f"  [dim]Known phone:[/dim] {known_phone}")
+        extra_phone = ""
+    else:
+        extra_phone = _ask("  Phone number (optional, blank to skip)", default="")
+
+    console.print(f"\n  [cyan]Running complete auto-scan for {name}...[/cyan]\n")
+    meta, results = run_auto_scan(
+        target_name, meta,
+        extra_email=extra_email, extra_username=extra_username, extra_phone=extra_phone,
+    )
+    # run_auto_scan already saves meta to disk after every tool call it attempts —
+    # no separate write_all_files call needed here.
+
+    console.print()
+    console.rule(f"[bold cyan]Auto-scan complete for {name}[/bold cyan]")
+    icons = {"ok": "[green]✓[/green]", "skipped": "[dim]—[/dim]", "error": "[red]✗[/red]"}
+    for r in results:
+        ident = f" ({r['identifier']})" if r["identifier"] != "-" else ""
+        console.print(f"  {icons[r['status']]} [bold]{r['tool']:<11}[/bold]{ident}  {r['message']}")
+
+    console.print()
+    console.print("  [dim]Generating dossier PDF...[/dim]")
+    try:
+        path = generate_dossier_pdf(target_name, meta)
+        console.print(f"  [green]✓[/green] Saved to [cyan]{path}[/cyan]")
+        console.print(f"  [bold green]Export complete.[/bold green]")
+    except Exception as e:
+        console.print(f"  [red]PDF generation failed: {e}[/red]")
+
+    return meta
 
 
 def _menu_identity(target_name: str, meta: dict) -> dict:
@@ -594,7 +654,7 @@ def _menu_tools_email(target_name: str, meta: dict) -> dict:
             choices=[
                 "  mosint   — full email OSINT (breaches, socials, DNS)",
                 "  h8mail   — breach database search",
-                "  holhe    — platform account checker",
+                "  holehe   — platform account checker",
                 "  Back",
             ]
         )
@@ -609,8 +669,8 @@ def _menu_tools_email(target_name: str, meta: dict) -> dict:
             meta = run_mosint(target_name, email, meta)
         elif "h8mail" in choice:
             meta = run_h8mail(target_name, email, meta)
-        elif "holhe" in choice:
-            meta = run_holhe(target_name, email, meta)
+        elif "holehe" in choice:
+            meta = run_holehe(target_name, email, meta)
         write_all_files(target_name, meta)
 
     return meta
@@ -727,7 +787,7 @@ def _menu_tools(target_name: str, meta: dict) -> dict:
         choice = _select(
             "Tools:",
             choices=[
-                "  Email     — mosint · h8mail · holhe",
+                "  Email     — mosint · h8mail · holehe",
                 "  Username  — sherlock",
                 "  Phone     — phoneintel",
                 "  Domain    — theHarvester",
