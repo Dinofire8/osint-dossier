@@ -1,4 +1,4 @@
-# osint-dossier
+# Osint-Dossier
 
 A terminal-based OSINT target profiler with structured case management, multi-tool orchestration, and PDF dossier export. Built for authorized investigations.
 
