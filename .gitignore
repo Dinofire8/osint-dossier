@@ -1,6 +1,8 @@
 # ── OSINT data — NEVER commit ────────────────────────────────────────────────
-targets/
-cases/
+targets/*
+!targets/.gitkeep
+cases/*
+!cases/.gitkeep
 CASES.md
 INDEX.md
 network.canvas

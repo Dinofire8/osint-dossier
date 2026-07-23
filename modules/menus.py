@@ -24,7 +24,7 @@ from modules.findings import (
     sync_all_relationships,
     edit_delete_findings,
 )
-from modules.tools import run_theharvester, run_mosint, run_sherlock, run_h8mail, run_onionsearch, run_phoneinfoga
+from modules.tools import run_theharvester, run_mosint, run_sherlock, run_h8mail, run_onionsearch, run_phoneintel
 
 console = Console()
 
@@ -476,9 +476,9 @@ def _menu_identity(target_name: str, meta: dict) -> dict:
             "  Back",
         ]
     )
-    if choice and "alias"        in choice: meta = add_alias(target_name, meta)
-    elif choice and "relation"   in choice: meta = add_relationship(target_name, meta)
-    elif choice and "note"       in choice: meta = add_note(target_name, meta)
+    if choice and "alias"      in choice: meta = add_alias(target_name, meta)
+    elif choice and "relation" in choice: meta = add_relationship(target_name, meta)
+    elif choice and "note"     in choice: meta = add_note(target_name, meta)
     return meta
 
 
@@ -537,7 +537,7 @@ def _menu_tools(target_name: str, meta: dict) -> dict:
             "  mosint        — email OSINT",
             "  h8mail        — breach search",
             "  sherlock      — username hunt",
-            "  phoneinfoga   — phone OSINT",
+            "  phoneintel    — phone OSINT",
             "  onionsearch   — dark web search",
             "  theHarvester  — domain recon",
             "  Back",
@@ -579,7 +579,7 @@ def _menu_tools(target_name: str, meta: dict) -> dict:
             meta = run_sherlock(target_name, username, meta)
             write_all_files(target_name, meta)
 
-    elif choice and "phoneinfoga" in choice:
+    elif choice and "phoneintel" in choice:
         # Pre-populate from known phone numbers in facts and relationships
         known_phones = []
         if meta.get("facts", {}).get("Phone"):
@@ -601,7 +601,7 @@ def _menu_tools(target_name: str, meta: dict) -> dict:
             phone = _ask("Phone number (include country code e.g. +12025551234)")
 
         if phone:
-            meta = run_phoneinfoga(target_name, phone, meta)
+            meta = run_phoneintel(target_name, phone, meta)
             write_all_files(target_name, meta)
 
     elif choice and "onionsearch" in choice:

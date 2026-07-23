@@ -2,3 +2,5 @@ rich
 questionary
 reportlab
 sherlock-project
+h8mail
+onionsearch
