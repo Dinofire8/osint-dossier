@@ -620,19 +620,23 @@ def run_onionsearch(target_name: str, query: str, meta: dict) -> dict:
     return meta
 
 
-def run_phoneinfoga(target_name: str, phone: str, meta: dict) -> dict:
-    """Run phoneinfoga scan on a phone number and save results as a note."""
+PHONEINTEL_BIN = Path.home() / "Tools" / "phoneIntel" / ".venv" / "bin" / "phoneintel"
+
+
+def run_phoneintel(target_name: str, phone: str, meta: dict) -> dict:
+    """Run phoneintel --info on a phone number and save results as a note."""
     import shutil
-    console.print(f"\n[cyan]Running phoneinfoga on {phone}...[/cyan]")
+    console.print(f"\n[cyan]Running phoneintel on {phone}...[/cyan]")
     raw_dir = target_dir(target_name) / "raw"
     raw_dir.mkdir(parents=True, exist_ok=True)
 
-    if not shutil.which("phoneinfoga"):
-        console.print("[red]phoneinfoga not found.[/red]")
-        console.print("[dim]Install: bash <( curl -sSL https://raw.githubusercontent.com/sundowndev/phoneinfoga/master/support/scripts/install )[/dim]")
+    bin_path = str(PHONEINTEL_BIN) if PHONEINTEL_BIN.exists() else shutil.which("phoneintel")
+    if not bin_path:
+        console.print("[red]phoneintel not found.[/red]")
+        console.print("[dim]Install: pip install phoneintel  (or see ~/Tools/phoneIntel)[/dim]")
         return meta
 
-    # phoneinfoga requires E164 format (+<countrycode><number>)
+    # phoneintel requires E164 format (+<countrycode><number>)
     number = phone.strip()
     if number.startswith("00"):
         # "00" is the standard international dialing prefix — safe to convert to "+"
@@ -647,57 +651,51 @@ def run_phoneinfoga(target_name: str, phone: str, meta: dict) -> dict:
         )
         return meta
 
-    cmd = ["phoneinfoga", "scan", "-n", number]
+    cmd = [bin_path, "--info", number]
     console.print(f"[dim]$ {' '.join(cmd)}[/dim]")
 
     try:
         result = _run_with_spinner(cmd, timeout=60, label=f"Scanning {number}...")
         output = result.stdout or ""
 
-        # Save raw output
-        out_file = raw_dir / f"phoneinfoga-{slug(phone)}.txt"
+        out_file = raw_dir / f"phoneintel-{slug(phone)}.txt"
         out_file.write_text(output)
 
         if not output.strip():
             console.print("  [dim]No output returned[/dim]")
             return meta
 
-        # Parse key fields from stdout
-        # phoneinfoga outputs lines like:
-        # [*] Local : +1 (214) 505-3320
-        # [*] E164 format : +12025551234
-        # [*] Country code : 1
-        # [*] Country : United States
-        # [*] Location : Texas
-        # [*] Carrier : AT&T
-        # [*] Line type : mobile
-
-        parsed = {}
+        # Parse key fields from phoneintel --info output:
+        # [-] COUNTRY: United States
+        # [-] AREA/STATE: Washington D.C.
+        # [-] CARRIER: AT&T
+        # [-] INSTAGRAM ACCOUNT REGISTERED: YES
+        #     - Time Zone: America/New York
         patterns = {
-            "local":    r"Local\s*:\s*(.+)",
-            "e164":     r"E164 format\s*:\s*(.+)",
-            "country":  r"Country\s*:\s*(.+)",
-            "location": r"Location\s*:\s*(.+)",
-            "carrier":  r"Carrier\s*:\s*(.+)",
-            "linetype": r"Line type\s*:\s*(.+)",
-            "timezone": r"Timezone\s*:\s*(.+)",
+            "country":   r"\[-\] COUNTRY:\s*(.+)",
+            "area":      r"\[-\] AREA/STATE:\s*(.+)",
+            "carrier":   r"\[-\] CARRIER:\s*(.+)",
+            "instagram": r"\[-\] INSTAGRAM ACCOUNT REGISTERED:\s*(.+)",
+            "timezone":  r"- Time Zone:\s*(.+)",
+            "continent": r"- Continent:\s*(.+)",
         }
+        parsed = {}
         for key, pattern in patterns.items():
             m = re.search(pattern, output, re.IGNORECASE)
             if m:
-                parsed[key] = m.group(1).strip()
+                val = m.group(1).strip()
+                if val.lower() not in ("unknown", "unknow", ""):
+                    parsed[key] = val
 
-        # Build a structured note
         if parsed:
-            lines = [f"phoneinfoga scan — {number}"]
+            lines = [f"phoneintel scan — {number}"]
             label_map = [
-                ("local",    "Number (local)"),
-                ("e164",     "E164"),
-                ("country",  "Country"),
-                ("location", "Location"),
-                ("carrier",  "Carrier"),
-                ("linetype", "Line type"),
-                ("timezone", "Timezone"),
+                ("country",   "Country"),
+                ("area",      "Area / State"),
+                ("carrier",   "Carrier"),
+                ("timezone",  "Timezone"),
+                ("continent", "Continent"),
+                ("instagram", "Instagram registered"),
             ]
             for key, label in label_map:
                 if parsed.get(key):
@@ -708,35 +706,30 @@ def run_phoneinfoga(target_name: str, phone: str, meta: dict) -> dict:
                 "content": "\n".join(lines),
             })
 
-            # Update facts if location/carrier not already set
             facts = meta.get("facts", {})
             if parsed.get("carrier"):
                 facts["Phone carrier"] = parsed["carrier"]
-            if parsed.get("linetype"):
-                facts["Phone type"] = parsed["linetype"]
-            if parsed.get("location") and not facts.get("Location"):
-                facts["Location"] = parsed["location"]
+            if parsed.get("area") and not facts.get("Location"):
+                facts["Location"] = parsed["area"]
             meta["facts"] = facts
 
             summary = "  ".join(filter(None, [
-                parsed.get("country"), parsed.get("location"),
-                parsed.get("carrier"), parsed.get("linetype"),
+                parsed.get("country"), parsed.get("area"), parsed.get("carrier"),
             ]))
             console.print(f"  [green]✓[/green] {summary}")
             console.print(f"  [dim]Raw output: {out_file}[/dim]")
         else:
-            # Save raw output as note anyway
             meta.setdefault("notes", []).append({
                 "date":    now(),
-                "content": f"phoneinfoga scan — {number}\n{output[:500]}",
+                "content": f"phoneintel scan — {number}\n{output[:500]}",
             })
             console.print(f"  [dim]Scan complete — raw output saved[/dim]")
 
     except FileNotFoundError:
-        console.print("[red]phoneinfoga not found[/red]")
+        console.print("[red]phoneintel not found[/red]")
     except subprocess.TimeoutExpired:
-        console.print("[yellow]phoneinfoga timed out after 60s[/yellow]")
+        console.print("[yellow]phoneintel timed out after 60s[/yellow]")
     except Exception as e:
-        console.print(f"[red]Error running phoneinfoga: {e}[/red]")
+        console.print(f"[red]Error running phoneintel: {e}[/red]")
 
     return meta

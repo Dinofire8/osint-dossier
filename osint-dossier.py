@@ -24,7 +24,7 @@ EXTERNAL_TOOLS = {
     "sherlock":     ("pip install sherlock-project --break-system-packages", False),
     "h8mail":       ("pip install h8mail --break-system-packages", False),
     "onionsearch":  ("pip install onionsearch --break-system-packages", False),
-    "phoneinfoga":  ("bash <( curl -sSL https://raw.githubusercontent.com/sundowndev/phoneinfoga/master/support/scripts/install )", False),
+    "phoneintel":   ("pip install phoneintel", False),
     "theHarvester": ("uv run theHarvester (from ~/tools/theHarvester)", True),
 }
 
@@ -40,6 +40,11 @@ def check_tools(verbose: bool = False):
                 shutil.which("theHarvester") is not None
                 or (Path.home() / "tools" / "theHarvester").exists()
                 or (Path.home() / "theHarvester").exists()
+            )
+        elif tool == "phoneintel":
+            found = (
+                shutil.which("phoneintel") is not None
+                or (Path.home() / "Tools" / "phoneIntel" / ".venv" / "bin" / "phoneintel").exists()
             )
         else:
             found = shutil.which(tool) is not None
