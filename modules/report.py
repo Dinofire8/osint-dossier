@@ -2,7 +2,6 @@
 report.py — full dossier PDF export
 """
 
-import re
 from pathlib import Path
 from xml.sax.saxutils import escape as _xml_escape
 from modules.helpers import now, target_dir, slug
@@ -137,17 +136,12 @@ def generate_dossier_pdf(target_name: str, meta: dict) -> Path:
         t.setStyle(TableStyle(style))
         return t
 
-    def esc(text) -> str:
-        """Escape user data for reportlab's XML-ish Paragraph markup ('<', '&' crash it)."""
-        return _xml_escape(str(text))
-
     def p(text, style=None):
-        if not text:
-            return Paragraph("—", style or body_s)
-        text = str(text)
-        # Our own header cells are "<b>Label</b>"; everything else is user data
-        if not re.fullmatch(r"<b>[^<>&]*</b>", text):
-            text = esc(text)
+        text = str(text) if text else "—"
+        return Paragraph(_xml_escape(text), style or body_s)
+
+    def hp(text, style=None):
+        """Paragraph for static, developer-controlled markup (e.g. bold column headers) — not escaped."""
         return Paragraph(text, style or body_s)
 
     def sp(h=0.2):
@@ -161,12 +155,12 @@ def generate_dossier_pdf(target_name: str, meta: dict) -> Path:
     summary = meta.get("summary", "")
 
     cover_inner = [
-        [Paragraph(f"<b>{esc(name)}</b>", title_s)],
-        [Paragraph(f"{ttype}  ·  Generated {now()}", sub_s)],
+        [Paragraph(f"<b>{_xml_escape(name)}</b>", title_s)],
+        [Paragraph(f"{_xml_escape(ttype)}  ·  Generated {now()}", sub_s)],
     ]
     if summary:
         cover_inner.append([sp(0.3)])
-        cover_inner.append([Paragraph(esc(summary), ParagraphStyle(
+        cover_inner.append([Paragraph(_xml_escape(summary), ParagraphStyle(
             "cov_sum", parent=styles["Normal"],
             fontSize=10, textColor=hex_color(CYAN_LIGHT), leading=14,
         ))])
@@ -192,12 +186,12 @@ def generate_dossier_pdf(target_name: str, meta: dict) -> Path:
             if facts.get(field):
                 fact_rows.append([
                     Paragraph(field, meta_key_s),
-                    Paragraph(esc(facts[field]), meta_val_s),
+                    Paragraph(_xml_escape(str(facts[field])), meta_val_s),
                 ])
                 shown.add(field)
         for k, v in facts.items():
             if k not in shown:
-                fact_rows.append([Paragraph(esc(k), meta_key_s), Paragraph(esc(v), meta_val_s)])
+                fact_rows.append([Paragraph(_xml_escape(str(k)), meta_key_s), Paragraph(_xml_escape(str(v)), meta_val_s)])
 
         t = data_table(
             [Paragraph("<b>Field</b>", dim_s), Paragraph("<b>Value</b>", dim_s)],
@@ -222,7 +216,7 @@ def generate_dossier_pdf(target_name: str, meta: dict) -> Path:
                 p(e.get("notes","")),
             ])
         t = data_table(
-            [p("<b>Email</b>"), p("<b>Status</b>"), p("<b>Source</b>"), p("<b>Notes</b>")],
+            [hp("<b>Email</b>"), hp("<b>Status</b>"), hp("<b>Source</b>"), hp("<b>Notes</b>")],
             rows,
             [6.5*cm, 2.8*cm, 3*cm, PAGE_W-12.3*cm],
         )
@@ -244,8 +238,8 @@ def generate_dossier_pdf(target_name: str, meta: dict) -> Path:
                 p(a.get("source","")),
             ])
         t = data_table(
-            [p("<b>Alias</b>"), p("<b>Context</b>"), p("<b>Platform</b>"),
-             p("<b>Confidence</b>"), p("<b>Source</b>")],
+            [hp("<b>Alias</b>"), hp("<b>Context</b>"), hp("<b>Platform</b>"),
+             hp("<b>Confidence</b>"), hp("<b>Source</b>")],
             rows,
             [4*cm, 3*cm, 3*cm, 2.5*cm, PAGE_W-12.5*cm],
         )
@@ -266,7 +260,7 @@ def generate_dossier_pdf(target_name: str, meta: dict) -> Path:
                 p(s.get("notes","")),
             ])
         t = data_table(
-            [p("<b>Platform</b>"), p("<b>Username</b>"), p("<b>URL</b>"), p("<b>Notes</b>")],
+            [hp("<b>Platform</b>"), hp("<b>Username</b>"), hp("<b>URL</b>"), hp("<b>Notes</b>")],
             rows,
             [3.5*cm, 3.5*cm, 5*cm, PAGE_W-12*cm],
         )
@@ -286,9 +280,9 @@ def generate_dossier_pdf(target_name: str, meta: dict) -> Path:
                               ("last_seen_wearing","Last Seen Wearing")]:
                 if physical.get(k):
                     rows.append([Paragraph(label, meta_key_s),
-                                 Paragraph(esc(physical[k]), meta_val_s)])
+                                 Paragraph(_xml_escape(str(physical[k])), meta_val_s)])
             t = data_table(
-                [p("<b>Field</b>"), p("<b>Value</b>")],
+                [hp("<b>Field</b>"), hp("<b>Value</b>")],
                 rows, [4*cm, PAGE_W-4*cm],
             )
             if t:
@@ -307,8 +301,8 @@ def generate_dossier_pdf(target_name: str, meta: dict) -> Path:
                     p(v.get("confidence","")),
                 ])
             t = data_table(
-                [p("<b>Plate</b>"), p("<b>Type</b>"), p("<b>Description</b>"),
-                 p("<b>Reg. To</b>"), p("<b>Confidence</b>")],
+                [hp("<b>Plate</b>"), hp("<b>Type</b>"), hp("<b>Description</b>"),
+                 hp("<b>Reg. To</b>"), hp("<b>Confidence</b>")],
                 rows,
                 [3*cm, 2*cm, 5*cm, 3.5*cm, PAGE_W-13.5*cm],
             )
@@ -331,8 +325,8 @@ def generate_dossier_pdf(target_name: str, meta: dict) -> Path:
                 p(a.get("source","")),
             ])
         t = data_table(
-            [p("<b>Address</b>"), p("<b>Type</b>"), p("<b>Period</b>"),
-             p("<b>Confidence</b>"), p("<b>Source</b>")],
+            [hp("<b>Address</b>"), hp("<b>Type</b>"), hp("<b>Period</b>"),
+             hp("<b>Confidence</b>"), hp("<b>Source</b>")],
             rows,
             [5.5*cm, 2*cm, 3.5*cm, 2.5*cm, PAGE_W-13.5*cm],
         )
@@ -353,7 +347,7 @@ def generate_dossier_pdf(target_name: str, meta: dict) -> Path:
                 p(d2.get("notes","")),
             ])
         t = data_table(
-            [p("<b>Domain</b>"), p("<b>Type</b>"), p("<b>Source</b>"), p("<b>Notes</b>")],
+            [hp("<b>Domain</b>"), hp("<b>Type</b>"), hp("<b>Source</b>"), hp("<b>Notes</b>")],
             rows,
             [6*cm, 2.5*cm, 3*cm, PAGE_W-11.5*cm],
         )
@@ -374,7 +368,7 @@ def generate_dossier_pdf(target_name: str, meta: dict) -> Path:
                 p(b.get("source","")),
             ])
         t = data_table(
-            [p("<b>Breach</b>"), p("<b>Date</b>"), p("<b>Data Types</b>"), p("<b>Source</b>")],
+            [hp("<b>Breach</b>"), hp("<b>Date</b>"), hp("<b>Data Types</b>"), hp("<b>Source</b>")],
             rows,
             [4*cm, 2.5*cm, 6*cm, PAGE_W-12.5*cm],
             header_bg=RED,
@@ -401,8 +395,8 @@ def generate_dossier_pdf(target_name: str, meta: dict) -> Path:
                 p(email_str),
             ])
         t = data_table(
-            [p("<b>Name</b>"), p("<b>Type</b>"), p("<b>Age</b>"),
-             p("<b>Location</b>"), p("<b>Email</b>")],
+            [hp("<b>Name</b>"), hp("<b>Type</b>"), hp("<b>Age</b>"),
+             hp("<b>Location</b>"), hp("<b>Email</b>")],
             rows,
             [4*cm, 2.5*cm, 1.5*cm, 4*cm, PAGE_W-12*cm],
             header_bg="#4a1d96",
@@ -424,7 +418,7 @@ def generate_dossier_pdf(target_name: str, meta: dict) -> Path:
                 p(e.get("source","")),
             ])
         t = data_table(
-            [p("<b>Date</b>"), p("<b>Event</b>"), p("<b>Detail</b>"), p("<b>Source</b>")],
+            [hp("<b>Date</b>"), hp("<b>Event</b>"), hp("<b>Detail</b>"), hp("<b>Source</b>")],
             rows,
             [2.5*cm, 4*cm, 6*cm, PAGE_W-12.5*cm],
             header_bg="#92400e",
@@ -440,8 +434,8 @@ def generate_dossier_pdf(target_name: str, meta: dict) -> Path:
         for n in notes:
             note_block = Table(
                 [[
-                    Paragraph(esc(n.get("date","")), dim_s),
-                    Paragraph(esc(n.get("content","")).replace("\n","<br/>"), body_s),
+                    Paragraph(_xml_escape(n.get("date","")), dim_s),
+                    Paragraph(_xml_escape(n.get("content","")).replace("\n","<br/>"), body_s),
                 ]],
                 colWidths=[3*cm, PAGE_W-3*cm],
                 style=TableStyle([

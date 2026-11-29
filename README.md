@@ -1,4 +1,4 @@
-# osint-dossier
+# Osint-Dossier
 
 A terminal-based OSINT target profiler with structured case management, multi-tool orchestration, and PDF dossier export. Built for authorized investigations.
 
@@ -104,7 +104,7 @@ osint-dossier/
 
 | Variable | Default | Effect |
 |----------|---------|--------|
-| `OSINT_DOSSIER_HOME` | `~/osint-dossier` | vault location |
+| `OSINT_DOSSIER_HOME` | project folder | vault location |
 | `OSINT_AUTO_UPDATE` | unset | `1` = update weekly without asking, `0` = never prompt |
 | `OSINT_SHERLOCK_SITE_TIMEOUT` | `10` | per-site timeout (s) |
 | `OSINT_SHERLOCK_TIMEOUT` | `300` | whole-run timeout (s) |

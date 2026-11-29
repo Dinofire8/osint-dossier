@@ -22,3 +22,9 @@ modules/__pycache__/
 /bin/
 .deps-updated
 .deps-snoozed
+
+# ── Superpowers scratch state ────────────────────────────────────────────────
+.superpowers/
+
+# ── macOS ────────────────────────────────────────────────────────────────────
+.DS_Store

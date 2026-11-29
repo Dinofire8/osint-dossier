@@ -444,6 +444,7 @@ def menu_target_detail(target_slug: str, meta: dict | None = None):
         choice = _select(
             "Section:",
             choices=[
+                questionary.Choice("  ⚡  Run complete auto-scan  every tool + PDF", "autoscan"),
                 questionary.Choice("  ◈  Identity      aliases · relationships · notes", "identity"),
                 questionary.Choice("  ◉  Digital       emails · domains · social · breaches", "digital"),
                 questionary.Choice("  ◈  Physical      description · vehicles · addresses", "physical"),
@@ -457,6 +458,7 @@ def menu_target_detail(target_slug: str, meta: dict | None = None):
 
         if choice is None:
             break
+        elif choice == "autoscan": _menu_auto_scan(target_slug, meta); _pause()
         elif choice == "identity": _submenu("Identity:", target_slug, [
             ("  Add alias / username", add_alias),
             ("  Add relationship",     add_relationship),
@@ -501,8 +503,66 @@ def _export_pdf(target_slug: str, meta: dict):
     try:
         path = generate_dossier_pdf(target_slug, meta)
         console.print(f"  [green]✓[/green] Saved to [cyan]{path}[/cyan]")
+        console.print("  [bold green]Export complete.[/bold green]")
     except Exception as e:
         console.print(f"  [red]PDF generation failed: {e}[/red]")
+
+
+def _menu_auto_scan(target_name: str, meta: dict) -> dict:
+    from modules.tools import run_auto_scan
+    from modules.report import generate_dossier_pdf
+
+    name = meta.get("name", target_name)
+    console.print()
+    console.rule(f"[bold cyan]Run complete auto-scan — {name}[/bold cyan]")
+
+    known_emails = [e["email"] for e in meta.get("emails", [])]
+    if known_emails:
+        console.print(f"  [dim]Known emails:[/dim] {', '.join(known_emails)}")
+    extra_email = _ask("  Add another email? (optional, blank to skip)", default="")
+
+    known_usernames = list({
+        a["alias"] for a in meta.get("aliases", [])
+        if a.get("context") in ("username", "gamertag", "forum handle")
+    } | {
+        s["username"] for s in meta.get("social", []) if s.get("username")
+    })
+    if known_usernames:
+        console.print(f"  [dim]Known usernames:[/dim] {', '.join(known_usernames)}")
+    extra_username = _ask("  Add another username/handle? (optional, blank to skip)", default="")
+
+    known_phone = meta.get("facts", {}).get("Phone")
+    if known_phone:
+        console.print(f"  [dim]Known phone:[/dim] {known_phone}")
+        extra_phone = ""
+    else:
+        extra_phone = _ask("  Phone number (optional, blank to skip)", default="")
+
+    console.print(f"\n  [cyan]Running complete auto-scan for {name}...[/cyan]\n")
+    meta, results = run_auto_scan(
+        target_name, meta,
+        extra_email=extra_email, extra_username=extra_username, extra_phone=extra_phone,
+    )
+    # run_auto_scan already saves meta to disk after every tool call it attempts —
+    # no separate write_all_files call needed here.
+
+    console.print()
+    console.rule(f"[bold cyan]Auto-scan complete for {name}[/bold cyan]")
+    icons = {"ok": "[green]✓[/green]", "skipped": "[dim]—[/dim]", "error": "[red]✗[/red]"}
+    for r in results:
+        ident = f" ({r['identifier']})" if r["identifier"] != "-" else ""
+        console.print(f"  {icons[r['status']]} [bold]{r['tool']:<11}[/bold]{ident}  {r['message']}")
+
+    console.print()
+    console.print("  [dim]Generating dossier PDF...[/dim]")
+    try:
+        path = generate_dossier_pdf(target_name, meta)
+        console.print(f"  [green]✓[/green] Saved to [cyan]{path}[/cyan]")
+        console.print(f"  [bold green]Export complete.[/bold green]")
+    except Exception as e:
+        console.print(f"  [red]PDF generation failed: {e}[/red]")
+
+    return meta
 
 
 # ── Input pickers for tools ──────────────────────────────────────────────────

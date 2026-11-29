@@ -1193,3 +1193,144 @@ def run_exiftool(target_name: str, path: str, meta: dict) -> dict:
     console.print(f"  [green]✓[/green] {len(records)} file(s) read · {with_meta} with useful metadata"
                   + (f" · [bold yellow]{gps_hits} with GPS[/bold yellow]" if gps_hits else ""))
     return meta
+
+
+# ── Auto scan (run every applicable tool) ────────────────────────────────────
+
+def _snapshot(meta: dict) -> dict:
+    """Capture counts of every finding category auto_scan can add to, for before/after diffing."""
+    return {
+        "emails":   len(meta.get("emails", [])),
+        "breaches": len(meta.get("breaches", [])),
+        "social":   len(meta.get("social", [])),
+        "domains":  len(meta.get("domains", [])),
+        "notes":    len(meta.get("notes", [])),
+        "facts":    len(meta.get("facts", {})),
+    }
+
+
+def _diff_summary(before: dict, after: dict) -> str:
+    """Build a one-line human summary of what changed between two _snapshot() results."""
+    labels = {
+        "emails":   "email",
+        "breaches": "breach",
+        "social":   "social profile",
+        "domains":  "domain",
+        "notes":    "note",
+        "facts":    "fact",
+    }
+    parts = []
+    for key, label in labels.items():
+        delta = after.get(key, 0) - before.get(key, 0)
+        if delta > 0:
+            plural = "s" if delta != 1 else ""
+            parts.append(f"{delta} new {label}{plural}")
+    return ", ".join(parts) if parts else "no new findings"
+
+
+def run_auto_scan(target_name: str, meta: dict,
+                   extra_email: str = "", extra_username: str = "",
+                   extra_phone: str = "") -> tuple:
+    """
+    Run mosint, h8mail, sherlock, and phoneintel against every known identifier
+    on the target (plus any newly supplied ones), and onionsearch once using the
+    target's name. Returns (updated_meta, results) where results is a list of
+    {"tool", "identifier", "status", "message"} dicts, one per tool call attempted
+    (status is "ok", "skipped", or "error"). Never raises — every tool call is
+    individually guarded so one failure doesn't stop the rest of the scan.
+    Saves meta to disk (write_all_files) after every attempted call, so
+    interrupting the scan partway through doesn't lose already-found data.
+    """
+    results = []
+
+    # ── Collect identifiers, folding in any newly supplied ones ─────────────
+    emails = [e["email"] for e in meta.get("emails", [])]
+    if extra_email and extra_email not in emails:
+        meta.setdefault("emails", []).append({
+            "email": extra_email, "source": "manual",
+            "verified": False, "notes": "", "added": now(),
+        })
+        emails.append(extra_email)
+
+    usernames = list({
+        a["alias"] for a in meta.get("aliases", [])
+        if a.get("context") in ("username", "gamertag", "forum handle")
+    } | {
+        s["username"] for s in meta.get("social", []) if s.get("username")
+    })
+    if extra_username and extra_username not in usernames:
+        meta.setdefault("aliases", []).append({
+            "alias": extra_username, "context": "username", "platform": "",
+            "url": "", "confidence": "unconfirmed", "source": "manual",
+            "notes": "", "added": now(),
+        })
+        usernames.append(extra_username)
+
+    phone = meta.get("facts", {}).get("Phone") or extra_phone or None
+    if extra_phone and not meta.get("facts", {}).get("Phone"):
+        meta.setdefault("facts", {})["Phone"] = extra_phone
+
+    def _call(tool_name, runner, identifier):
+        from modules.markdown import write_all_files
+        nonlocal meta
+        before = _snapshot(meta)
+        try:
+            meta = runner(target_name, identifier, meta)
+            results.append({"tool": tool_name, "identifier": identifier,
+                             "status": "ok", "message": _diff_summary(before, _snapshot(meta))})
+        except Exception as e:
+            results.append({"tool": tool_name, "identifier": identifier,
+                             "status": "error", "message": str(e)})
+        write_all_files(target_name, meta)
+
+    # ── mosint / h8mail — once per known/entered email ───────────────────────
+    if emails:
+        for email in emails:
+            for tool_name, runner in (("mosint", run_mosint), ("h8mail", run_h8mail)):
+                if not shutil.which(tool_name):
+                    results.append({"tool": tool_name, "identifier": email,
+                                     "status": "skipped", "message": "not installed"})
+                    continue
+                _call(tool_name, runner, email)
+    else:
+        results.append({"tool": "mosint", "identifier": "-", "status": "skipped",
+                         "message": "no email provided"})
+        results.append({"tool": "h8mail", "identifier": "-", "status": "skipped",
+                         "message": "no email provided"})
+
+    # ── sherlock — once per known/entered username ───────────────────────────
+    if usernames:
+        for username in usernames:
+            if not shutil.which("sherlock"):
+                results.append({"tool": "sherlock", "identifier": username,
+                                 "status": "skipped", "message": "not installed"})
+                continue
+            _call("sherlock", run_sherlock, username)
+    else:
+        results.append({"tool": "sherlock", "identifier": "-", "status": "skipped",
+                         "message": "no username/handle provided"})
+
+    # ── phoneintel ────────────────────────────────────────────────────────────
+    if phone:
+        phoneintel_available = shutil.which("phoneintel") is not None or PHONEINTEL_BIN.exists()
+        if not phoneintel_available:
+            results.append({"tool": "phoneintel", "identifier": phone,
+                             "status": "skipped", "message": "not installed"})
+        else:
+            _call("phoneintel", run_phoneintel, phone)
+    else:
+        results.append({"tool": "phoneintel", "identifier": "-", "status": "skipped",
+                         "message": "no phone number provided"})
+
+    # ── onionsearch — once, query = target's name ────────────────────────────
+    query = meta.get("name", target_name)
+    if not shutil.which("onionsearch"):
+        results.append({"tool": "onionsearch", "identifier": query,
+                         "status": "skipped", "message": "not installed"})
+    elif not _check_tor():
+        results.append({"tool": "onionsearch", "identifier": query,
+                         "status": "skipped", "message": "Tor not running"})
+    else:
+        _call("onionsearch", run_onionsearch, query)
+
+    return meta, results

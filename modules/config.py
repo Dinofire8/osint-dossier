@@ -5,8 +5,8 @@ config.py — constants and configuration
 import os
 from pathlib import Path
 
-# Vault location. Override with OSINT_DOSSIER_HOME=/path/to/vault
-BASE_DIR    = Path(os.environ.get("OSINT_DOSSIER_HOME", Path.home() / "osint-dossier")).expanduser()
+# Vault location: the project folder by default. Override with OSINT_DOSSIER_HOME=/path/to/vault
+BASE_DIR    = Path(os.environ.get("OSINT_DOSSIER_HOME", Path(__file__).resolve().parent.parent)).expanduser()
 TARGETS_DIR = BASE_DIR / "targets"
 CASES_DIR   = BASE_DIR / "cases"
 INDEX_FILE  = BASE_DIR / "INDEX.md"
