@@ -1,7 +1,12 @@
-rich
-questionary
-reportlab
+# Core (the app itself)
+rich>=13
+questionary>=2
+reportlab>=4
+
+# OSINT tools installed via pip — `python osint-dossier.py --update` upgrades these
 sherlock-project
-h8mail
 holehe
+h8mail
 onionsearch
+
+# Optional, large: pip install maigret

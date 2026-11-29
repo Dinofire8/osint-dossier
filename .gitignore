@@ -16,3 +16,9 @@ modules/__pycache__/
 
 # ── Obsidian ─────────────────────────────────────────────────────────────────
 .obsidian/
+
+# ── Local binaries / tool state ──────────────────────────────────────────────
+/phoneinfoga
+/bin/
+.deps-updated
+.deps-snoozed

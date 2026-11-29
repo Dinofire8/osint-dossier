@@ -1,84 +1,75 @@
 #!/usr/bin/env python3
-"""osint-dossier — OSINT target profiler with Obsidian graph view output"""
+"""osint-dossier — OSINT target profiler with Obsidian graph view output
 
+Usage:
+  python osint-dossier.py            start the TUI
+  python osint-dossier.py --check    show which tools are installed
+  python osint-dossier.py --update   install / upgrade all dependencies and tools
+  python osint-dossier.py --no-update-check   skip the startup update prompt
+"""
+
+import os
+import subprocess
 import sys
-import shutil
+from pathlib import Path
 
-try:
-    from rich.console import Console
-    from rich.panel import Panel
-    import questionary
-except ImportError:
-    print("Missing dependencies. Run:")
-    print("  pip install -r requirements.txt --break-system-packages")
-    sys.exit(1)
-
-from modules.helpers import ensure_dirs
-from modules.config import BASE_DIR
-from modules.menus import banner, menu_main
-
-console = Console()
-
-EXTERNAL_TOOLS = {
-    "mosint":       ("go install github.com/alpkeskin/mosint/v3/cmd/mosint@latest", False),
-    "sherlock":     ("pip install sherlock-project --break-system-packages", False),
-    "h8mail":       ("pip install h8mail --break-system-packages", False),
-    "holhe":        ("pip install holehe --break-system-packages", False),
-    "onionsearch":  ("pip install onionsearch --break-system-packages", False),
-    "phoneintel":   ("pip install phoneintel", False),
-    "theHarvester": ("uv run theHarvester (from ~/tools/theHarvester)", True),
-}
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 
-def check_tools(verbose: bool = False):
-    from pathlib import Path
-    missing_required = []
-    lines = []
+def _bootstrap_core_deps():
+    """If rich/questionary/reportlab are missing, offer to install them, then restart."""
+    import importlib.util
+    missing = [m for m in ("rich", "questionary", "reportlab") if importlib.util.find_spec(m) is None]
+    if not missing:
+        return
+    print(f"Missing Python packages: {', '.join(missing)}")
+    try:
+        answer = input("Install them now? [Y/n] ").strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        answer = "n"
+    if answer not in ("", "y", "yes"):
+        print("Install manually with:  python osint-dossier.py --update")
+        sys.exit(1)
 
-    for tool, (install, optional) in EXTERNAL_TOOLS.items():
-        if tool == "theHarvester":
-            found = (
-                shutil.which("theHarvester") is not None
-                or (Path.home() / "tools" / "theHarvester").exists()
-                or (Path.home() / "theHarvester").exists()
-            )
-        elif tool == "phoneintel":
-            found = (
-                shutil.which("phoneintel") is not None
-                or (Path.home() / "Tools" / "phoneIntel" / ".venv" / "bin" / "phoneintel").exists()
-            )
-        else:
-            found = shutil.which(tool) is not None
-
-        tag = "[dim](optional)[/dim]" if optional else ""
-        if found:
-            lines.append(f"  [green]✓[/green] [dim]{tool}[/dim] {tag}")
-        else:
-            lines.append(f"  [red]✗[/red] [dim]{tool}[/dim] {tag}")
-            if not optional:
-                missing_required.append((tool, install))
-
-    if verbose or missing_required:
-        console.print()
-        for l in lines:
-            console.print(l)
-        console.print()
-        for tool, install in missing_required:
-            console.print(f"  [yellow]Install {tool}:[/yellow] [dim]{install}[/dim]")
-        if missing_required:
-            console.print()
-    elif verbose:
-        console.print("  [green]All tools found[/green]\n")
+    # deps.py only needs rich for printing, so use a minimal pip call here
+    in_venv = sys.prefix != getattr(sys, "base_prefix", sys.prefix)
+    cmd = [sys.executable, "-m", "pip", "install", "-r",
+           str(Path(__file__).resolve().parent / "requirements.txt")]
+    if not in_venv:
+        import sysconfig
+        cmd.append("--user")
+        if (Path(sysconfig.get_paths()["stdlib"]) / "EXTERNALLY-MANAGED").exists():
+            cmd.append("--break-system-packages")
+    print("$ " + " ".join(cmd))
+    if subprocess.call(cmd) != 0:
+        print("Install failed — see the pip output above.")
+        sys.exit(1)
+    os.execv(sys.executable, [sys.executable] + sys.argv)
 
 
 def main():
+    _bootstrap_core_deps()
+
+    from modules import deps
+
     if "--check" in sys.argv:
-        check_tools(verbose=True)
+        deps.print_status()
         return
+    if "--update" in sys.argv:
+        deps.update_all()
+        deps.print_status()
+        return
+    if "-h" in sys.argv or "--help" in sys.argv:
+        print(__doc__)
+        return
+
+    from modules.helpers import ensure_dirs
+    from modules.menus import banner, menu_main
 
     ensure_dirs()
     banner()
-    check_tools(verbose=False)  # silent unless something missing
+    if "--no-update-check" not in sys.argv:
+        deps.startup_check()
     menu_main()
 
 

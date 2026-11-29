@@ -4,7 +4,6 @@ findings.py — functions for adding OSINT findings to a target
 
 import questionary
 from rich.console import Console
-from rich.prompt import Prompt, Confirm
 
 from modules.config import (
     RELATIONSHIP_TYPES, SOCIAL_PLATFORMS, ALIAS_CONTEXTS,
@@ -18,32 +17,18 @@ from modules.markdown import write_all_files
 console = Console()
 
 
-# ── Nav helpers (mirrors menus.py) ───────────────────────────────────────────
+# ── Nav helpers ──────────────────────────────────────────────────────────────
 
-def _select(prompt, choices, **kw):
-    try:
-        return questionary.select(prompt, choices=choices, **kw).ask()
-    except KeyboardInterrupt:
-        return None
-
-def _ask(prompt, default=""):
-    try:
-        val = Prompt.ask(prompt, default=default)
-        return "" if val.strip().lower() == "q" else val
-    except KeyboardInterrupt:
-        return ""
-
-def _confirm(prompt, default=True):
-    try:
-        return Confirm.ask(prompt, default=default)
-    except KeyboardInterrupt:
-        return False
+from modules.ui import select as _select, ask as _ask, ask_keep as _keep, confirm as _confirm
 
 
 def add_email(target_name: str, meta: dict) -> dict:
     console.print()
     email = _ask("Email address (leave blank to go back)")
     if not email:
+        return meta
+    if email.lower() in {e.get("email", "").lower() for e in meta.get("emails", [])}:
+        console.print("[yellow]That email is already recorded[/yellow]")
         return meta
 
     source = _ask("Source (e.g. Google, LinkedIn, theHarvester)", default="manual")
@@ -491,20 +476,27 @@ def add_physical(target_name: str, meta: dict) -> dict:
 
     existing = meta.get("physical", {})
 
-    height  = _ask("  Height (e.g. 6ft 1in / 185cm)", default=existing.get("height", ""))
-    build   = _select("  Build:", choices=["(skip)"] + BUILD_TYPES)
-    hair    = _select("  Hair colour:", choices=["(skip)"] + HAIR_COLOURS)
-    eyes    = _select("  Eye colour:", choices=["(skip)"] + EYE_COLOURS)
-    marks   = _ask("  Distinguishing marks / tattoos / scars", default=existing.get("marks", ""))
-    last_seen_wearing = _ask("  Last seen wearing", default=existing.get("last_seen_wearing", ""))
-    source  = _ask("  Source", default="manual")
-    notes   = _ask("  Notes (optional)", default="")
+    console.print("[dim]Enter keeps the current value, '-' clears it[/dim]\n")
+
+    def _pick(label, options, current):
+        keep = f"(keep: {current})" if current else "(skip)"
+        val = _select(label, choices=[keep] + options)
+        return current if (not val or val == keep) else val
+
+    height  = _keep("  Height (e.g. 6ft 1in / 185cm)", existing.get("height", ""))
+    build   = _pick("  Build:", BUILD_TYPES, existing.get("build", ""))
+    hair    = _pick("  Hair colour:", HAIR_COLOURS, existing.get("hair", ""))
+    eyes    = _pick("  Eye colour:", EYE_COLOURS, existing.get("eyes", ""))
+    marks   = _keep("  Distinguishing marks / tattoos / scars", existing.get("marks", ""))
+    last_seen_wearing = _keep("  Last seen wearing", existing.get("last_seen_wearing", ""))
+    source  = _keep("  Source", existing.get("source", "manual"))
+    notes   = _keep("  Notes (optional)", existing.get("notes", ""))
 
     physical = {
         "height":             height,
-        "build":              build if build != "(skip)" else existing.get("build", ""),
-        "hair":               hair  if hair  != "(skip)" else existing.get("hair", ""),
-        "eyes":               eyes  if eyes  != "(skip)" else existing.get("eyes", ""),
+        "build":              build,
+        "hair":               hair,
+        "eyes":               eyes,
         "marks":              marks,
         "last_seen_wearing":  last_seen_wearing,
         "source":             source,
@@ -711,6 +703,8 @@ def _edit_section(target_name: str, meta: dict, key: str, label_fn) -> dict:
         edited = _edit_entry(key, entry)
         if edited is not None:
             items[idx] = edited
+            if key == "timeline":
+                items.sort(key=lambda x: x.get("date", ""))
             meta[key] = items
             write_all_files(target_name, meta)
             console.print("  [green]✓[/green] Saved")
@@ -719,79 +713,68 @@ def _edit_section(target_name: str, meta: dict, key: str, label_fn) -> dict:
 
 
 def _edit_entry(key: str, entry: dict) -> dict | None:
-    """Edit fields of an entry inline, returning updated dict."""
-    console.print()
+    """
+    Edit fields of an entry inline. Enter keeps a value, '-' clears it,
+    q / Ctrl+C / Esc never wipe anything. Works on a copy so an abandoned
+    edit leaves the original untouched.
+    """
+    e = dict(entry)
+    console.print("\n[dim]Enter keeps the current value · '-' clears it · Esc on a list keeps it[/dim]")
+
+    def txt(field, label, required=False):
+        val = _keep(label, str(e.get(field, "") or ""))
+        e[field] = val if (val or not required) else e.get(field, "")
+
+    def pick(field, label, options):
+        cur = e.get(field, "")
+        val = _select(label, choices=options, default=cur if cur in options else None)
+        if val:
+            e[field] = val
 
     if key == "emails":
-        entry["email"]    = _ask("Email",    default=entry.get("email",""))       or entry["email"]
-        entry["source"]   = _ask("Source",   default=entry.get("source",""))
-        entry["verified"] = _confirm("Verified?", default=entry.get("verified", False))
-        entry["notes"]    = _ask("Notes",    default=entry.get("notes",""))
-
+        txt("email", "Email", required=True); txt("source", "Source")
+        e["verified"] = _confirm("Verified?", default=bool(e.get("verified", False)))
+        txt("notes", "Notes")
     elif key == "social":
-        entry["platform"] = _ask("Platform", default=entry.get("platform",""))   or entry["platform"]
-        entry["username"] = _ask("Username", default=entry.get("username",""))
-        entry["url"]      = _ask("URL",      default=entry.get("url",""))
-        entry["notes"]    = _ask("Notes",    default=entry.get("notes",""))
-
+        txt("platform", "Platform", required=True); txt("username", "Username")
+        txt("url", "URL"); txt("notes", "Notes")
     elif key == "aliases":
-        entry["alias"]      = _ask("Alias",    default=entry.get("alias",""))    or entry["alias"]
-        entry["context"]    = _select("Context:", choices=ALIAS_CONTEXTS) or entry.get("context","")
-        entry["platform"]   = _ask("Platform", default=entry.get("platform",""))
-        entry["url"]        = _ask("URL",      default=entry.get("url",""))
-        entry["confidence"] = _select("Confidence:", choices=CONFIDENCE_LEVELS) or entry.get("confidence","")
-        entry["source"]     = _ask("Source",   default=entry.get("source",""))
-        entry["notes"]      = _ask("Notes",    default=entry.get("notes",""))
-
+        txt("alias", "Alias", required=True); pick("context", "Context:", ALIAS_CONTEXTS)
+        txt("platform", "Platform"); txt("url", "URL")
+        pick("confidence", "Confidence:", CONFIDENCE_LEVELS)
+        txt("source", "Source"); txt("notes", "Notes")
     elif key == "addresses":
-        entry["address"]    = _ask("Address",   default=entry.get("address","")) or entry["address"]
-        entry["type"]       = _select("Type:",  choices=ADDRESS_TYPES)           or entry.get("type","")
-        entry["date_from"]  = _ask("Date from", default=entry.get("date_from",""))
-        entry["date_to"]    = _ask("Date to",   default=entry.get("date_to",""))
-        entry["confidence"] = _select("Confidence:", choices=CONFIDENCE_LEVELS)  or entry.get("confidence","")
-        entry["source"]     = _ask("Source",    default=entry.get("source",""))
-        entry["notes"]      = _ask("Notes",     default=entry.get("notes",""))
-
+        txt("address", "Address", required=True); pick("type", "Type:", ADDRESS_TYPES)
+        txt("date_from", "Date from"); txt("date_to", "Date to")
+        pick("confidence", "Confidence:", CONFIDENCE_LEVELS)
+        txt("source", "Source"); txt("notes", "Notes")
     elif key == "vehicles":
-        entry["plate"]    = _ask("Plate",  default=entry.get("plate",""))        or entry["plate"]
-        entry["type"]     = _select("Type:", choices=VEHICLE_TYPES)              or entry.get("type","")
-        entry["make"]     = _ask("Make",   default=entry.get("make",""))
-        entry["model"]    = _ask("Model",  default=entry.get("model",""))
-        entry["year"]     = _ask("Year",   default=entry.get("year",""))
-        entry["colour"]   = _ask("Colour", default=entry.get("colour",""))
-        entry["confidence"] = _select("Confidence:", choices=CONFIDENCE_LEVELS)  or entry.get("confidence","")
-        entry["source"]   = _ask("Source", default=entry.get("source",""))
-        entry["notes"]    = _ask("Notes",  default=entry.get("notes",""))
-
+        txt("plate", "Plate", required=True); pick("type", "Type:", VEHICLE_TYPES)
+        for f in ("make", "model", "year", "colour", "registered_to"):
+            txt(f, f.replace("_", " ").capitalize())
+        pick("confidence", "Confidence:", CONFIDENCE_LEVELS)
+        txt("source", "Source"); txt("notes", "Notes")
     elif key == "domains":
-        entry["domain"]  = _ask("Domain", default=entry.get("domain",""))        or entry["domain"]
-        entry["type"]    = _select("Type:", choices=["domain","subdomain","ip","onion","Back"]) or entry.get("type","")
-        entry["source"]  = _ask("Source", default=entry.get("source",""))
-        entry["notes"]   = _ask("Notes",  default=entry.get("notes",""))
-
+        txt("domain", "Domain", required=True)
+        pick("type", "Type:", ["domain", "subdomain", "ip", "onion"])
+        txt("source", "Source"); txt("notes", "Notes")
     elif key == "breaches":
-        entry["name"]       = _ask("Breach name",  default=entry.get("name",""))  or entry["name"]
-        entry["date"]       = _ask("Date",         default=entry.get("date",""))
-        entry["data_types"] = _ask("Data types",   default=entry.get("data_types",""))
-        entry["source"]     = _ask("Source",       default=entry.get("source",""))
-
+        txt("name", "Breach name", required=True); txt("date", "Date")
+        txt("data_types", "Data types"); txt("source", "Source")
     elif key == "notes":
-        entry["content"] = _ask("Note", default=entry.get("content",""))         or entry["content"]
-
+        txt("content", "Note", required=True)
     elif key == "timeline":
-        entry["date"]   = _ask("Date",   default=entry.get("date",""))            or entry["date"]
-        entry["title"]  = _ask("Title",  default=entry.get("title",""))           or entry["title"]
-        entry["detail"] = _ask("Detail", default=entry.get("detail",""))
-        entry["source"] = _ask("Source", default=entry.get("source",""))
-
+        txt("date", "Date", required=True); txt("title", "Title", required=True)
+        txt("detail", "Detail"); txt("source", "Source")
     elif key == "relationships":
-        p = entry.get("person", {})
+        p = dict(e.get("person", {}))
         console.print(f"  [dim]Editing relationship with {p.get('name','?')}[/dim]")
-        entry["type"]          = _select("Relationship type:", choices=RELATIONSHIP_TYPES) or entry.get("type","")
-        p["notes"]             = _ask("Notes", default=p.get("notes",""))
-        entry["person"]        = p
+        pick("type", "Relationship type:", RELATIONSHIP_TYPES)
+        p["relationship"] = e.get("type", p.get("relationship", ""))
+        p["notes"] = _keep("Notes", p.get("notes", ""))
+        e["person"] = p
 
-    return entry
+    return e
 
 
 # ── Label helpers ─────────────────────────────────────────────────────────────

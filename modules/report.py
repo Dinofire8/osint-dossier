@@ -2,7 +2,9 @@
 report.py — full dossier PDF export
 """
 
+import re
 from pathlib import Path
+from xml.sax.saxutils import escape as _xml_escape
 from modules.helpers import now, target_dir, slug
 
 
@@ -135,8 +137,18 @@ def generate_dossier_pdf(target_name: str, meta: dict) -> Path:
         t.setStyle(TableStyle(style))
         return t
 
+    def esc(text) -> str:
+        """Escape user data for reportlab's XML-ish Paragraph markup ('<', '&' crash it)."""
+        return _xml_escape(str(text))
+
     def p(text, style=None):
-        return Paragraph(str(text) if text else "—", style or body_s)
+        if not text:
+            return Paragraph("—", style or body_s)
+        text = str(text)
+        # Our own header cells are "<b>Label</b>"; everything else is user data
+        if not re.fullmatch(r"<b>[^<>&]*</b>", text):
+            text = esc(text)
+        return Paragraph(text, style or body_s)
 
     def sp(h=0.2):
         return Spacer(1, h*cm)
@@ -149,12 +161,12 @@ def generate_dossier_pdf(target_name: str, meta: dict) -> Path:
     summary = meta.get("summary", "")
 
     cover_inner = [
-        [Paragraph(f"<b>{name}</b>", title_s)],
+        [Paragraph(f"<b>{esc(name)}</b>", title_s)],
         [Paragraph(f"{ttype}  ·  Generated {now()}", sub_s)],
     ]
     if summary:
         cover_inner.append([sp(0.3)])
-        cover_inner.append([Paragraph(summary, ParagraphStyle(
+        cover_inner.append([Paragraph(esc(summary), ParagraphStyle(
             "cov_sum", parent=styles["Normal"],
             fontSize=10, textColor=hex_color(CYAN_LIGHT), leading=14,
         ))])
@@ -180,12 +192,12 @@ def generate_dossier_pdf(target_name: str, meta: dict) -> Path:
             if facts.get(field):
                 fact_rows.append([
                     Paragraph(field, meta_key_s),
-                    Paragraph(str(facts[field]), meta_val_s),
+                    Paragraph(esc(facts[field]), meta_val_s),
                 ])
                 shown.add(field)
         for k, v in facts.items():
             if k not in shown:
-                fact_rows.append([Paragraph(k, meta_key_s), Paragraph(str(v), meta_val_s)])
+                fact_rows.append([Paragraph(esc(k), meta_key_s), Paragraph(esc(v), meta_val_s)])
 
         t = data_table(
             [Paragraph("<b>Field</b>", dim_s), Paragraph("<b>Value</b>", dim_s)],
@@ -274,7 +286,7 @@ def generate_dossier_pdf(target_name: str, meta: dict) -> Path:
                               ("last_seen_wearing","Last Seen Wearing")]:
                 if physical.get(k):
                     rows.append([Paragraph(label, meta_key_s),
-                                 Paragraph(str(physical[k]), meta_val_s)])
+                                 Paragraph(esc(physical[k]), meta_val_s)])
             t = data_table(
                 [p("<b>Field</b>"), p("<b>Value</b>")],
                 rows, [4*cm, PAGE_W-4*cm],
@@ -428,8 +440,8 @@ def generate_dossier_pdf(target_name: str, meta: dict) -> Path:
         for n in notes:
             note_block = Table(
                 [[
-                    Paragraph(n.get("date",""), dim_s),
-                    Paragraph(n.get("content","").replace("\n","<br/>"), body_s),
+                    Paragraph(esc(n.get("date","")), dim_s),
+                    Paragraph(esc(n.get("content","")).replace("\n","<br/>"), body_s),
                 ]],
                 colWidths=[3*cm, PAGE_W-3*cm],
                 style=TableStyle([

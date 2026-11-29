@@ -234,10 +234,10 @@ def build_aliases_md(target_name: str, meta: dict) -> str:
         "|-------|---------|----------|------------|--------|",
     ]
     for a in meta.get("aliases", []):
-        url = f"[link]({a['url']})" if a.get("url") else ""
-        alias_str = f"[{a['alias']}]({a['url']})" if a.get("url") else a["alias"]
+        # a link inside backticks renders as literal text, so only code-format bare aliases
+        alias_str = f"[{a['alias']}]({a['url']})" if a.get("url") else f"`{a['alias']}`"
         lines.append(
-            f"| `{alias_str}` | {a.get('context','?')} | {a.get('platform','')} | {a.get('confidence','?')} | {a.get('source','?')} |"
+            f"| {alias_str} | {a.get('context','?')} | {a.get('platform','')} | {a.get('confidence','?')} | {a.get('source','?')} |"
         )
     if not meta.get("aliases"):
         lines.append("_No aliases recorded yet._")
@@ -349,18 +349,21 @@ def write_all_files(target_name: str, meta: dict):
     d.mkdir(parents=True, exist_ok=True)
     (d / "raw").mkdir(exist_ok=True)
 
+    # Titles use the human name; the folder is always the slug, whichever
+    # of the two the caller passed in
+    display = meta.get("name") or target_name
     files = {
-        "index.md":         build_index_md(target_name, meta),
-        "emails.md":        build_emails_md(target_name, meta),
-        "domains.md":       build_domains_md(target_name, meta),
-        "social.md":        build_social_md(target_name, meta),
-        "breaches.md":      build_breaches_md(target_name, meta),
-        "notes.md":         build_notes_md(target_name, meta),
-        "relationships.md": build_relationships_md(target_name, meta),
-        "aliases.md":       build_aliases_md(target_name, meta),
-        "addresses.md":     build_addresses_md(target_name, meta),
-        "physical.md":      build_physical_md(target_name, meta),
-        "timeline.md":      build_timeline_md(target_name, meta),
+        "index.md":         build_index_md(display, meta),
+        "emails.md":        build_emails_md(display, meta),
+        "domains.md":       build_domains_md(display, meta),
+        "social.md":        build_social_md(display, meta),
+        "breaches.md":      build_breaches_md(display, meta),
+        "notes.md":         build_notes_md(display, meta),
+        "relationships.md": build_relationships_md(display, meta),
+        "aliases.md":       build_aliases_md(display, meta),
+        "addresses.md":     build_addresses_md(display, meta),
+        "physical.md":      build_physical_md(display, meta),
+        "timeline.md":      build_timeline_md(display, meta),
     }
 
     for filename, content in files.items():

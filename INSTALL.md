@@ -2,7 +2,14 @@
 
 ## Python Dependencies
 
-Clone the repo first, then install all Python dependencies in one command:
+The quickest route — installs/upgrades every Python dependency and pip-based tool
+(sherlock, holehe, h8mail, onionsearch) and refreshes mosint / theHarvester:
+
+```bash
+python osint-dossier.py --update
+```
+
+Or install manually:
 
 ### Arch / Omarchy
 ```bash
@@ -141,12 +148,28 @@ pip3 install sherlock-project
 
 ---
 
-### h8mail (breach hunting)
+### h8mail, holehe, onionsearch
 
-#### All platforms
+Installed by `requirements.txt` / `--update`.
+
+### maigret (optional — bigger sherlock)
+
 ```bash
-pipx install h8mail
+pip install maigret --user --break-system-packages   # Arch
+pip install maigret                                   # venv / others
 ```
+
+### whois and exiftool (system packages)
+
+```bash
+sudo pacman -S whois perl-image-exiftool              # Arch / Omarchy
+sudo apt install whois libimage-exiftool-perl         # Debian / Ubuntu
+brew install whois exiftool                           # macOS
+```
+
+> Note (Arch): the `theharvester` system package can break when a Python
+> dependency is missing (e.g. `No module named 'aiohttp_socks'`). osint-dossier
+> detects that and falls back to a uv install in `~/tools/theHarvester`.
 
 ---
 

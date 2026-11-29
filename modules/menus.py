@@ -1,20 +1,20 @@
 """
 menus.py — TUI menus and display
+
+Navigation: Esc / ← / Ctrl+C go back from any menu, q cancels a text prompt.
+Every sub-menu loops until you choose Back, so you can add several findings
+or run several tools without being bounced up a level each time.
 """
 
-import sys
 import questionary
 from rich.console import Console
 from rich.panel import Panel
-from rich.prompt import Prompt, Confirm
 from rich.table import Table
-from rich.columns import Columns
-from rich.text import Text
 from rich import box
 
-from modules.config import BASE_DIR, TARGETS_DIR
-from modules.helpers import now, target_dir
-from modules.meta import list_targets, list_target_names, load_meta
+from modules.config import BASE_DIR
+from modules.helpers import now, slug, target_dir
+from modules.meta import list_targets, load_meta
 from modules.markdown import write_all_files
 from modules.findings import (
     add_email, add_domain, add_social,
@@ -24,7 +24,11 @@ from modules.findings import (
     sync_all_relationships,
     edit_delete_findings,
 )
-from modules.tools import run_theharvester, run_mosint, run_sherlock, run_h8mail, run_holhe, run_onionsearch, run_phoneintel
+from modules import tools as T
+from modules.ui import (
+    select as _select, checkbox as _checkbox, ask as _ask, ask_keep as _keep,
+    confirm as _confirm, pause as _pause, NAV_HINT,
+)
 
 console = Console()
 
@@ -37,47 +41,9 @@ C_DIM       = "dim"
 C_ACCENT    = "bright_cyan"
 
 
-# ── Navigation helpers ───────────────────────────────────────────────────────
-# Ctrl+C anywhere = go back / cancel
-# q on any text prompt = go back
-
-BACK_SENTINEL = "__BACK__"
-
-def _select(prompt: str, choices: list, **kwargs):
-    """questionary.select with Ctrl+C → back."""
-    try:
-        result = questionary.select(prompt, choices=choices, **kwargs).ask()
-        return result
-    except KeyboardInterrupt:
-        return None
-
-
-def _checkbox(prompt: str, choices: list, **kwargs):
-    try:
-        return questionary.checkbox(prompt, choices=choices, **kwargs).ask()
-    except KeyboardInterrupt:
-        return None
-
-
-def _ask(prompt: str, default: str = "") -> str:
-    """Rich Prompt.ask with Ctrl+C or 'q' → back (returns empty string)."""
-    try:
-        val = Prompt.ask(prompt, default=default)
-        return "" if val.strip().lower() == "q" else val
-    except KeyboardInterrupt:
-        return ""
-
-
-def _confirm(prompt: str, default: bool = True) -> bool:
-    try:
-        return Confirm.ask(prompt, default=default)
-    except KeyboardInterrupt:
-        return False
-
-
-def _hint(text: str) -> str:
-    """Append dim nav hint to a section prompt."""
-    return f"{text}  [dim](ctrl+c to go back)[/dim]"
+def _back(label: str = "Back") -> list:
+    """Separator + Back entry for the end of a choice list (select() maps it to None)."""
+    return [questionary.Separator(" "), questionary.Choice(f"  ←  {label}", "Back")]
 
 
 # ── Banner ───────────────────────────────────────────────────────────────────
@@ -297,6 +263,21 @@ def show_findings(target_name: str, meta: dict):
     console.print()
 
 
+# ── Target picking ───────────────────────────────────────────────────────────
+
+def _choose_target(prompt: str = "Select target:") -> str | None:
+    """Pick a target; returns its slug (not its display name) or None."""
+    targets = list_targets()
+    if not targets:
+        console.print("[yellow]  No targets yet — create one first.[/yellow]")
+        return None
+    choices = []
+    for t in targets:
+        m = load_meta(t)
+        choices.append(questionary.Choice(f"{m.get('name', t)}  ·  {m.get('type', '?')}", t))
+    return _select(prompt, choices=choices + _back())
+
+
 # ── Main menu ────────────────────────────────────────────────────────────────
 
 def menu_main():
@@ -307,8 +288,8 @@ def menu_main():
         pass
 
     while True:
-        targets = list_targets()
         from modules.cases import list_cases
+        targets = list_targets()
         cases   = list_cases()
 
         console.print(
@@ -317,29 +298,58 @@ def menu_main():
             f"  [dim]vault:[/dim] [dim]{BASE_DIR}[/dim]"
         )
         console.rule("[bold cyan]Main Menu[/bold cyan]")
+        console.print(f"  {NAV_HINT}")
 
         choice = _select(
             "",
             choices=[
-                questionary.Choice("  ＋  New target",                    "new"),
-                questionary.Choice("  ▶  Open target",                    "open"),
-                questionary.Choice("  ◈  Cases & operations",             "cases"),
-                questionary.Choice("  ◉  View all relationships",         "relationships"),
-                questionary.Choice("  ⚡  Run tools",                     "tools"),
-                questionary.Choice("  ◎  Dashboard",                      "dashboard"),
-                questionary.Choice("  ✕  Quit",                           "quit"),
+                questionary.Choice("  ＋  New target",                "new"),
+                questionary.Choice("  ▶  Open target",                "open"),
+                questionary.Choice("  ◈  Cases & operations",         "cases"),
+                questionary.Choice("  ◉  View all relationships",     "relationships"),
+                questionary.Choice("  ⚡  Run tools",                 "tools"),
+                questionary.Choice("  ◎  Dashboard",                  "dashboard"),
+                questionary.Choice("  ⚙  Setup & update tools",       "setup"),
+                questionary.Separator(" "),
+                questionary.Choice("  ✕  Quit",                       "quit"),
             ]
         )
+
+        if choice is None:
+            # Esc / Ctrl+C at the top level — confirm instead of silently looping
+            if _confirm("\n  Quit osint-dossier?", default=True):
+                choice = "quit"
+            else:
+                continue
 
         if   choice == "new":           menu_new_target()
         elif choice == "open":          menu_open_target()
         elif choice == "cases":         menu_cases()
-        elif choice == "relationships": menu_relationships()
+        elif choice == "relationships": menu_relationships(); _pause()
         elif choice == "tools":         menu_run_tools()
-        elif choice == "dashboard":     menu_dashboard()
+        elif choice == "dashboard":     menu_dashboard(); _pause()
+        elif choice == "setup":         menu_setup()
         elif choice == "quit":
             console.print("\n[cyan]  Stay ethical. Stay legal.[/cyan]\n")
             break
+
+
+# ── Setup ────────────────────────────────────────────────────────────────────
+
+def menu_setup():
+    from modules import deps
+    while True:
+        deps.print_status()
+        choice = _select("Setup:", choices=[
+            questionary.Choice("  ⟳  Update / install all tools", "update"),
+            questionary.Choice("  ＋  Install maigret (optional, large)", "maigret"),
+        ] + _back())
+        if choice is None:
+            return
+        if choice == "update":
+            deps.update_all()
+        elif choice == "maigret":
+            deps._run_step("Installing maigret", deps.pip_cmd("--upgrade", "maigret"))
 
 
 # ── New target ───────────────────────────────────────────────────────────────
@@ -347,18 +357,26 @@ def menu_main():
 def menu_new_target():
     _section("New Target", C_SUCCESS)
 
-    name = _ask("[cyan]Target name[/cyan]")
+    name = _ask("[cyan]Target name[/cyan] [dim](q to cancel)[/dim]")
     if not name:
         return
 
-    ttype = _select(
-        "Type:",
-        choices=["person", "organisation", "domain", "email", "Back"]
-    )
-    if not ttype or ttype == "Back":
+    target_slug = slug(name)
+    if not target_slug:
+        console.print("[red]  That name has no usable characters.[/red]")
+        return
+    if (target_dir(name) / ".meta.json").exists():
+        existing = load_meta(target_slug).get("name", target_slug)
+        console.print(f"[yellow]  A target called '{existing}' already exists.[/yellow]")
+        if _confirm("  Open it instead?", default=True):
+            menu_target_detail(target_slug)
         return
 
-    summary = _ask("Summary [dim](optional)[/dim]", default="")
+    ttype = _select("Type:", choices=["person", "organisation", "domain", "email"] + _back())
+    if not ttype:
+        return
+
+    summary = _ask("Summary [dim](optional)[/dim]")
 
     meta = {
         "name": name, "type": ttype, "created": now(),
@@ -368,196 +386,153 @@ def menu_new_target():
         "tags": [ttype, "osint"],
     }
 
-    if ttype == "person":
-        if _confirm("Add known details now?", default=True):
-            dob = _ask("  DOB [dim](YYYY-MM-DD)[/dim]", default="")
-            if dob:
-                meta["facts"]["DOB"] = dob
-                try:
-                    import datetime
-                    birth = datetime.date.fromisoformat(dob)
-                    today = datetime.date.today()
-                    age   = today.year - birth.year - ((today.month, today.day) < (birth.month, birth.day))
-                    meta["facts"]["Age"] = str(age)
-                    console.print(f"  [dim]Age: {age}[/dim]")
-                except ValueError:
-                    age_val = _ask("  Age", default="")
-                    if age_val:
-                        meta["facts"]["Age"] = age_val
-            else:
-                age_val = _ask("  Age [dim](optional)[/dim]", default="")
-                if age_val:
-                    meta["facts"]["Age"] = age_val
+    if ttype == "person" and _confirm("Add known details now?", default=True):
+        dob = _ask("  DOB [dim](YYYY-MM-DD, optional)[/dim]")
+        if dob:
+            meta["facts"]["DOB"] = dob
+            try:
+                import datetime
+                birth = datetime.date.fromisoformat(dob)
+                today = datetime.date.today()
+                age   = today.year - birth.year - ((today.month, today.day) < (birth.month, birth.day))
+                meta["facts"]["Age"] = str(age)
+                console.print(f"  [dim]Age: {age}[/dim]")
+            except ValueError:
+                console.print("  [yellow]Couldn't parse that date[/yellow]")
+        if not meta["facts"].get("Age"):
+            age_val = _ask("  Age [dim](optional)[/dim]")
+            if age_val:
+                meta["facts"]["Age"] = age_val
 
-            for field in ["Location", "Employer", "Phone"]:
-                val = _ask(f"  {field} [dim](optional)[/dim]", default="")
-                if val:
-                    meta["facts"][field] = val
+        for field in ["Location", "Employer", "Phone"]:
+            val = _ask(f"  {field} [dim](optional)[/dim]")
+            if val:
+                meta["facts"][field] = val
+    elif ttype == "email":
+        meta["emails"].append({"email": name, "source": "target", "verified": False,
+                               "notes": "Target email", "added": now()})
+    elif ttype == "domain":
+        meta["domains"].append({"domain": T._clean_domain(name), "type": "domain",
+                                "source": "target", "notes": "Target domain", "added": now()})
 
-    write_all_files(name, meta)
+    write_all_files(target_slug, meta)
     console.print(f"\n  [green]✓[/green] Target [bold]{name}[/bold] created")
-
-    if _confirm("\n  Add findings now?", default=True):
-        menu_target_detail(name, meta)
+    menu_target_detail(target_slug)
 
 
 # ── Open target ──────────────────────────────────────────────────────────────
 
 def menu_open_target():
-    targets = list_targets()
-    if not targets:
-        console.print("[yellow]  No targets yet.[/yellow]")
-        return
-
-    names  = list_target_names()
-    choice = _select("Select target:", choices=names + ["Back"])
-    if not choice or choice == "Back":
-        return
-
-    name_map    = {load_meta(t).get("name", t): t for t in targets}
-    target_slug = name_map.get(choice, choice)
-    meta        = load_meta(target_slug)
-    menu_target_detail(target_slug, meta)
+    target_slug = _choose_target()
+    if target_slug:
+        menu_target_detail(target_slug)
 
 
 # ── Target detail ────────────────────────────────────────────────────────────
 
-def menu_target_detail(target_name: str, meta: dict):
+def menu_target_detail(target_slug: str, meta: dict | None = None):
+    target_slug = slug(target_slug)
     while True:
-        # Always reload from disk so we see latest data
-        meta = load_meta(target_name)
+        # Always reload from disk so we see the latest data (tools, back-links…)
+        meta = load_meta(target_slug)
+        if not meta:
+            console.print(f"[red]  Couldn't load target '{target_slug}'.[/red]")
+            return
         console.print()
-        _target_card(meta, target_name)
+        _target_card(meta, target_slug)
 
         choice = _select(
             "Section:",
             choices=[
-                questionary.Choice("  ◈  Identity",     "identity"),
-                questionary.Choice("  ◉  Digital",       "digital"),
-                questionary.Choice("  ◈  Physical",      "physical_menu"),
-                questionary.Choice("  ◈  Intelligence",  "intel"),
-                questionary.Choice("  ⚡  Run tools",    "tools_menu"),
-                questionary.Choice("  ✎  Edit / delete", "edit"),
-                questionary.Choice("  ▶  Show profile",  "show"),
-                questionary.Choice("  ⬇  Export PDF",    "export"),
-                questionary.Choice("  ←  Back",          "back"),
-            ]
+                questionary.Choice("  ◈  Identity      aliases · relationships · notes", "identity"),
+                questionary.Choice("  ◉  Digital       emails · domains · social · breaches", "digital"),
+                questionary.Choice("  ◈  Physical      description · vehicles · addresses", "physical"),
+                questionary.Choice("  ◈  Intelligence  timeline · notes", "intel"),
+                questionary.Choice("  ⚡  Run tools", "tools"),
+                questionary.Choice("  ✎  Edit / delete findings", "edit"),
+                questionary.Choice("  ▶  Show full profile", "show"),
+                questionary.Choice("  ⬇  Export PDF", "export"),
+            ] + _back("Back to main menu")
         )
 
-        if   choice == "identity":      meta = _menu_identity(target_name, meta)
-        elif choice == "digital":       meta = _menu_digital(target_name, meta)
-        elif choice == "physical_menu": meta = _menu_physical(target_name, meta)
-        elif choice == "intel":         meta = _menu_intel(target_name, meta)
-        elif choice == "tools_menu":    meta = _menu_tools(target_name, meta)
-        elif choice == "edit":          meta = edit_delete_findings(target_name, meta)
-        elif choice == "show":          show_findings(target_name, meta)
-        elif choice == "export":        _export_pdf(target_name, meta)
-        elif choice == "back":          break
+        if choice is None:
+            break
+        elif choice == "identity": _submenu("Identity:", target_slug, [
+            ("  Add alias / username", add_alias),
+            ("  Add relationship",     add_relationship),
+            ("  Add note",             add_note),
+        ])
+        elif choice == "digital": _submenu("Digital footprint:", target_slug, [
+            ("  Add email",                add_email),
+            ("  Add domain / subdomain",   add_domain),
+            ("  Add social media profile", add_social),
+            ("  Add breach",               add_breach),
+        ])
+        elif choice == "physical": _submenu("Physical:", target_slug, [
+            ("  Physical description", add_physical),
+            ("  Add vehicle",          add_vehicle),
+            ("  Add address",          add_address),
+        ])
+        elif choice == "intel": _submenu("Intelligence:", target_slug, [
+            ("  Add timeline event", add_timeline_event),
+            ("  Add note",           add_note),
+        ])
+        elif choice == "tools":  _menu_tools(target_slug, meta)
+        elif choice == "edit":   edit_delete_findings(target_slug, meta)
+        elif choice == "show":   show_findings(target_slug, meta); _pause()
+        elif choice == "export": _export_pdf(target_slug, meta)
 
 
-def _export_pdf(target_name: str, meta: dict):
+def _submenu(title: str, target_slug: str, items: list):
+    """Loop a section menu until Back, so several findings can be added in a row."""
+    meta = load_meta(target_slug)
+    while True:
+        choice = _select(title, choices=[questionary.Choice(label, i)
+                                         for i, (label, _) in enumerate(items)] + _back())
+        if choice is None:
+            return
+        meta = items[choice][1](target_slug, meta)
+
+
+def _export_pdf(target_slug: str, meta: dict):
     from modules.report import generate_dossier_pdf
     console.print()
-    console.print(f"  [dim]Generating dossier PDF...[/dim]")
+    console.print("  [dim]Generating dossier PDF...[/dim]")
     try:
-        path = generate_dossier_pdf(target_name, meta)
+        path = generate_dossier_pdf(target_slug, meta)
         console.print(f"  [green]✓[/green] Saved to [cyan]{path}[/cyan]")
     except Exception as e:
         console.print(f"  [red]PDF generation failed: {e}[/red]")
-    return meta
 
 
-def _menu_identity(target_name: str, meta: dict) -> dict:
-    choice = _select(
-        "Identity:",
-        choices=[
-            "  Add alias / username",
-            "  Add relationship",
-            "  Add note",
-            "  Back",
-        ]
-    )
-    if choice and "alias"      in choice: meta = add_alias(target_name, meta)
-    elif choice and "relation" in choice: meta = add_relationship(target_name, meta)
-    elif choice and "note"     in choice: meta = add_note(target_name, meta)
-    return meta
+# ── Input pickers for tools ──────────────────────────────────────────────────
+
+_WEBMAIL = {"gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com", "yahoo.com",
+            "icloud.com", "me.com", "aol.com", "proton.me", "protonmail.com", "gmx.com", "yandex.com",
+            "mail.com", "hotmail.co.uk", "yahoo.co.uk", "btinternet.com"}
 
 
-def _menu_digital(target_name: str, meta: dict) -> dict:
-    choice = _select(
-        "Digital footprint:",
-        choices=[
-            "  Add email",
-            "  Add domain / subdomain",
-            "  Add social media profile",
-            "  Add breach",
-            "  Back",
-        ]
-    )
-    if   choice and "email"   in choice: meta = add_email(target_name, meta)
-    elif choice and "domain"  in choice: meta = add_domain(target_name, meta)
-    elif choice and "social"  in choice: meta = add_social(target_name, meta)
-    elif choice and "breach"  in choice: meta = add_breach(target_name, meta)
-    return meta
-
-
-def _menu_physical(target_name: str, meta: dict) -> dict:
-    choice = _select(
-        "Physical:",
-        choices=[
-            "  Physical description",
-            "  Add vehicle",
-            "  Add address",
-            "  Back",
-        ]
-    )
-    if   choice and "description" in choice: meta = add_physical(target_name, meta)
-    elif choice and "vehicle"     in choice: meta = add_vehicle(target_name, meta)
-    elif choice and "address"     in choice: meta = add_address(target_name, meta)
-    return meta
-
-
-def _menu_intel(target_name: str, meta: dict) -> dict:
-    choice = _select(
-        "Intelligence:",
-        choices=[
-            "  Add timeline event",
-            "  Add note",
-            "  Back",
-        ]
-    )
-    if   choice and "timeline" in choice: meta = add_timeline_event(target_name, meta)
-    elif choice and "note"     in choice: meta = add_note(target_name, meta)
-    return meta
+def _pick_from(prompt: str, known: list, manual_prompt: str) -> str | None:
+    known = list(dict.fromkeys(k for k in known if k))
+    if not known:
+        return _ask(f"{manual_prompt} [dim](q to cancel)[/dim]") or None
+    choice = _select(prompt, choices=known + [questionary.Choice("  ✎  Enter manually", "__manual__")] + _back())
+    if choice is None:
+        return None
+    if choice == "__manual__":
+        return _ask(f"{manual_prompt} [dim](q to cancel)[/dim]") or None
+    return choice
 
 
 def _pick_email(meta: dict) -> str | None:
-    emails = [e["email"] for e in meta.get("emails", [])]
-    if emails:
-        choice = _select("Select email:", choices=emails + ["Enter manually", "Back"])
-        if choice == "Back" or choice is None:
-            return None
-        if choice == "Enter manually":
-            return _ask("Email address") or None
-        return choice
-    return _ask("Email address") or None
+    return _pick_from("Select email:", [e.get("email") for e in meta.get("emails", [])], "Email address")
 
 
 def _pick_username(meta: dict) -> str | None:
-    known = list({
-        a["alias"] for a in meta.get("aliases", [])
-        if a.get("context") in ("username", "gamertag", "forum handle")
-    } | {
-        s["username"] for s in meta.get("social", []) if s.get("username")
-    })
-    if known:
-        choice = _select("Select username:", choices=known + ["Enter manually", "Back"])
-        if choice == "Back" or choice is None:
-            return None
-        if choice == "Enter manually":
-            return _ask("Username") or None
-        return choice
-    return _ask("Username") or None
+    known = [a["alias"] for a in meta.get("aliases", [])
+             if a.get("context") in ("username", "gamertag", "forum handle", "dark web", "pseudonym")]
+    known += [s["username"] for s in meta.get("social", []) if s.get("username")]
+    return _pick_from("Select username:", known, "Username")
 
 
 def _pick_phone(meta: dict) -> str | None:
@@ -565,177 +540,322 @@ def _pick_phone(meta: dict) -> str | None:
     if meta.get("facts", {}).get("Phone"):
         known.append(meta["facts"]["Phone"])
     for r in meta.get("relationships", []):
-        p = r.get("person", {}).get("facts", {})
-        if p.get("Phone"):
-            known.append(f"{r['person']['name']}: {p['Phone']}")
-    if known:
-        choice = _select("Select number:", choices=known + ["Enter manually", "Back"])
-        if choice == "Back" or choice is None:
-            return None
-        if choice == "Enter manually":
-            return _ask("Phone number (include country code e.g. +12025551234)") or None
-        return choice.split(": ", 1)[1] if ":" in choice else choice
-    return _ask("Phone number (include country code e.g. +12025551234)") or None
+        ph = r.get("person", {}).get("facts", {}).get("Phone")
+        if ph:
+            known.append(questionary.Choice(f"{r['person'].get('name', '?')}: {ph}", ph))
+    plain = [k for k in known if isinstance(k, str)]
+    others = [k for k in known if not isinstance(k, str)]
+    if not known:
+        return _ask("Phone number with country code, e.g. +12025551234 [dim](q to cancel)[/dim]") or None
+    choice = _select("Select number:", choices=plain + others +
+                     [questionary.Choice("  ✎  Enter manually", "__manual__")] + _back())
+    if choice == "__manual__":
+        return _ask("Phone number with country code, e.g. +12025551234") or None
+    return choice
 
 
-def _menu_tools_email(target_name: str, meta: dict) -> dict:
+def _pick_domain(meta: dict) -> str | None:
+    known = [d["domain"] for d in meta.get("domains", []) if d.get("type") in ("domain", None, "")]
+    known += [e["email"].split("@", 1)[1].lower() for e in meta.get("emails", [])
+              if "@" in e.get("email", "") and e["email"].split("@", 1)[1].lower() not in _WEBMAIL]
+    return _pick_from("Select domain:", known, "Domain (e.g. example.com)")
+
+
+def _pick_file(meta: dict) -> str | None:
+    return _ask("Path to an image, document or folder [dim](q to cancel)[/dim]") or None
+
+
+def _pick_query(meta: dict) -> str | None:
+    known = [meta.get("name", "")]
+    known += [e["email"] for e in meta.get("emails", [])][:3]
+    known += [a["alias"] for a in meta.get("aliases", [])][:3]
+    return _pick_from("Search query:", known, "Search query (name, email, username...)")
+
+
+# ── Tools menu ───────────────────────────────────────────────────────────────
+# (key, label, [(tool name, description, runner, deps-name or None)], picker)
+
+TOOL_CATEGORIES = [
+    ("email", "Email", [
+        ("mosint",   "full email OSINT (breaches, socials, DNS)", T.run_mosint,   "mosint"),
+        ("holehe",   "which sites the email is registered on",    T.run_holehe,   "holehe"),
+        ("h8mail",   "breach database search",                    T.run_h8mail,   "h8mail"),
+        ("gravatar", "public profile & linked accounts",          T.run_gravatar, None),
+    ], _pick_email),
+    ("username", "Username", [
+        ("sherlock", "hunt username across 400+ platforms",       T.run_sherlock, "sherlock"),
+        ("maigret",  "deeper hunt across 3000+ sites (optional)", T.run_maigret,  "maigret"),
+    ], _pick_username),
+    ("phone", "Phone", [
+        ("phoneintel", "carrier, location, account check",        T.run_phoneintel, "phoneintel"),
+    ], _pick_phone),
+    ("domain", "Domain", [
+        ("theHarvester", "emails, subdomains, hosts",             T.run_theharvester, "theHarvester"),
+        ("whois",        "registrar, dates, registrant contacts", T.run_whois,        "whois"),
+        ("crt.sh",       "subdomains from certificate logs",      T.run_crtsh,        None),
+        ("wayback",      "archive history & old URLs",            T.run_wayback,      None),
+    ], _pick_domain),
+    ("files", "Files", [
+        ("exiftool", "photo/document metadata (GPS, camera, author)", T.run_exiftool, "exiftool"),
+    ], _pick_file),
+    ("darkweb", "Dark web", [
+        ("onionsearch", "search dark web engines via Tor",        T.run_onionsearch, "onionsearch"),
+    ], _pick_query),
+]
+
+
+def _tool_label(name: str, desc: str, dep: str | None, installed: dict) -> str:
+    missing = dep is not None and not installed.get(dep, True)
+    tag = "  (not installed)" if missing else ""
+    return f"  {name:<13}— {desc}{tag}"
+
+
+def _menu_tools(target_slug: str, meta: dict | None = None):
+    from modules.deps import tool_found
     while True:
-        choice = _select(
-            "Email tools:",
-            choices=[
-                "  mosint   — full email OSINT (breaches, socials, DNS)",
-                "  h8mail   — breach database search",
-                "  holhe    — platform account checker",
-                "  Back",
-            ]
-        )
-        if not choice or "Back" in choice:
-            break
+        cats = [questionary.Choice(
+            f"  {label:<9} — {' · '.join(t[0] for t in tools)}", key)
+            for key, label, tools, _ in TOOL_CATEGORIES]
+        key = _select("Tools:", choices=cats + _back())
+        if key is None:
+            return
+        _, label, tools, picker = next(c for c in TOOL_CATEGORIES if c[0] == key)
+        installed = {dep: tool_found(dep) for *_, dep in tools if dep}
 
-        email = _pick_email(meta)
-        if not email:
-            continue
+        while True:
+            choices = [questionary.Choice(_tool_label(n, d, dep, installed), i)
+                       for i, (n, d, _, dep) in enumerate(tools)]
+            if len(tools) > 1:
+                choices.append(questionary.Choice(f"  ★  Run all {label.lower()} tools", "all"))
+            pick = _select(f"{label} tools:", choices=choices + _back())
+            if pick is None:
+                break
 
-        if "mosint" in choice:
-            meta = run_mosint(target_name, email, meta)
-        elif "h8mail" in choice:
-            meta = run_h8mail(target_name, email, meta)
-        elif "holhe" in choice:
-            meta = run_holhe(target_name, email, meta)
-        write_all_files(target_name, meta)
-
-    return meta
-
-
-def _menu_tools_username(target_name: str, meta: dict) -> dict:
-    while True:
-        choice = _select(
-            "Username tools:",
-            choices=[
-                "  sherlock  — hunt username across platforms",
-                "  Back",
-            ]
-        )
-        if not choice or "Back" in choice:
-            break
-
-        username = _pick_username(meta)
-        if not username:
-            continue
-
-        if "sherlock" in choice:
-            meta = run_sherlock(target_name, username, meta)
-        write_all_files(target_name, meta)
-
-    return meta
-
-
-def _menu_tools_phone(target_name: str, meta: dict) -> dict:
-    while True:
-        choice = _select(
-            "Phone tools:",
-            choices=[
-                "  phoneintel  — carrier, location, account check",
-                "  Back",
-            ]
-        )
-        if not choice or "Back" in choice:
-            break
-
-        phone = _pick_phone(meta)
-        if not phone:
-            continue
-
-        if "phoneintel" in choice:
-            meta = run_phoneintel(target_name, phone, meta)
-        write_all_files(target_name, meta)
-
-    return meta
-
-
-def _menu_tools_domain(target_name: str, meta: dict) -> dict:
-    while True:
-        choice = _select(
-            "Domain tools:",
-            choices=[
-                "  theHarvester  — emails, subdomains, hosts",
-                "  Back",
-            ]
-        )
-        if not choice or "Back" in choice:
-            break
-
-        domain = _ask("Domain to scan (e.g. example.com)")
-        if not domain:
-            continue
-
-        if "Harvester" in choice:
-            meta = run_theharvester(target_name, domain, meta)
-        write_all_files(target_name, meta)
-
-    return meta
-
-
-def _menu_tools_darkweb(target_name: str, meta: dict) -> dict:
-    while True:
-        choice = _select(
-            "Dark web tools:",
-            choices=[
-                "  onionsearch  — search dark web via Tor",
-                "  Back",
-            ]
-        )
-        if not choice or "Back" in choice:
-            break
-
-        name      = meta.get("name", "")
-        emails    = [e["email"] for e in meta.get("emails", [])]
-        aliases   = [a["alias"] for a in meta.get("aliases", [])]
-        suggestions = ([name] if name else []) + emails[:2] + aliases[:2]
-        if suggestions:
-            query = _select(
-                "Search query:",
-                choices=suggestions + ["Enter custom query", "Back"]
-            )
-            if query == "Enter custom query":
-                query = _ask("Search query")
-            elif query == "Back" or query is None:
+            meta = load_meta(target_slug)
+            value = picker(meta)
+            if not value:
                 continue
-        else:
-            query = _ask("Search query (name, email, username...)")
-        if not query:
-            continue
 
-        console.print(f"\n  [dim]Requires Tor: sudo systemctl start tor[/dim]")
-        meta = run_onionsearch(target_name, query, meta)
-        write_all_files(target_name, meta)
+            selected = tools if pick == "all" else [tools[pick]]
+            for name, _, runner, dep in selected:
+                if pick == "all" and dep and not installed.get(dep, True):
+                    console.print(f"\n  [dim]Skipping {name} (not installed)[/dim]")
+                    continue
+                try:
+                    meta = runner(target_slug, value, meta)
+                except KeyboardInterrupt:
+                    console.print(f"\n  [yellow]⚠ {name} cancelled[/yellow]")
+                except Exception as e:  # a single tool must never crash the app
+                    console.print(f"\n  [red]{name} failed unexpectedly: {e}[/red]")
+                write_all_files(target_slug, meta)
 
-    return meta
+
+# ── Run tools (from main menu) ───────────────────────────────────────────────
+
+def menu_run_tools():
+    target_slug = _choose_target()
+    if target_slug:
+        _menu_tools(target_slug)
 
 
-def _menu_tools(target_name: str, meta: dict) -> dict:
+# ── Cases ────────────────────────────────────────────────────────────────────
+
+def menu_cases():
+    from modules.cases import list_cases
+
     while True:
+        _section("Cases & Operations", "yellow")
+        cases = list_cases()
+
         choice = _select(
-            "Tools:",
+            "",
             choices=[
-                "  Email     — mosint · h8mail · holhe",
-                "  Username  — sherlock",
-                "  Phone     — phoneintel",
-                "  Domain    — theHarvester",
-                "  Dark Web  — onionsearch",
-                "  Back",
-            ]
+                questionary.Choice("  ＋  New case", "new"),
+                questionary.Choice(f"  ▶  Open case  ({len(cases)})", "open"),
+            ] + _back()
         )
-        if not choice or "Back" in choice:
+
+        if choice is None:
             break
-        elif "Email"    in choice: meta = _menu_tools_email(target_name, meta)
-        elif "Username" in choice: meta = _menu_tools_username(target_name, meta)
-        elif "Phone"    in choice: meta = _menu_tools_phone(target_name, meta)
-        elif "Domain"   in choice: meta = _menu_tools_domain(target_name, meta)
-        elif "Dark Web" in choice: meta = _menu_tools_darkweb(target_name, meta)
+        elif choice == "new":
+            case_slug = _menu_new_case()
+            if case_slug:
+                _menu_case_detail(case_slug)
+        elif choice == "open":
+            _menu_open_case()
 
-    return meta
 
+def _menu_new_case() -> str | None:
+    from modules.cases import write_case_files, list_cases
+    from modules.config import CASE_STATUSES
+    from modules.meta import list_target_names
+    from modules.helpers import slug as _slug
+
+    _section("New Case", C_SUCCESS)
+
+    name = _ask("[cyan]Case name[/cyan] [dim](q to cancel)[/dim]")
+    if not name:
+        return None
+    if _slug(name) in list_cases():
+        console.print("[yellow]  A case with that name already exists — opening it.[/yellow]")
+        return _slug(name)
+
+    status = _select("Status:", choices=CASE_STATUSES + _back())
+    if not status:
+        return None
+
+    summary  = _ask("Summary [dim](optional)[/dim]")
+    tags_raw = _ask("Tags [dim](comma separated, optional)[/dim]")
+    tags     = [t.strip() for t in tags_raw.split(",") if t.strip()]
+    assigned = []
+
+    all_names = list_target_names()
+    if all_names and _confirm("Assign targets?", default=True):
+        assigned = _checkbox("Select targets (space to toggle, enter to confirm):", choices=all_names) or []
+
+    case_meta = {
+        "name": name, "status": status, "created": now(),
+        "summary": summary, "tags": tags,
+        "targets": assigned, "timeline": [], "notes": "",
+    }
+    write_case_files(name, case_meta)
+    console.print(f"\n  [green]✓[/green] Case [bold]{name}[/bold] created")
+    return _slug(name)
+
+
+def _menu_open_case():
+    from modules.cases import list_cases, load_case_meta
+
+    cases = list_cases()
+    if not cases:
+        console.print("[yellow]  No cases yet.[/yellow]")
+        return
+    choices = []
+    for c in cases:
+        m = load_case_meta(c)
+        choices.append(questionary.Choice(f"{m.get('name', c)}  ·  {m.get('status', '?')}", c))
+    case_slug = _select("Select case:", choices=choices + _back())
+    if case_slug:
+        _menu_case_detail(case_slug)
+
+
+def _menu_case_detail(case_slug: str):
+    from modules.cases import load_case_meta, write_case_files
+    from modules.config import CASE_STATUSES
+    from modules.helpers import case_dir
+    from modules.meta import list_target_names, name_to_slug_map
+
+    while True:
+        meta = load_case_meta(case_slug)
+        if not meta:
+            console.print("[red]  Couldn't load case.[/red]")
+            return
+        _section(f"Case: {meta.get('name', case_slug)}", "yellow")
+
+        status_colour = {"active": "green", "cold": "yellow", "closed": "dim", "pending": "cyan"}.get(
+            meta.get("status", ""), "white")
+        console.print(
+            f"  Status  [{status_colour}]{meta.get('status','?').upper()}[/{status_colour}]  "
+            f"  Targets  [cyan]{len(meta.get('targets',[]))}[/cyan]  "
+            f"  Events  [yellow]{len(meta.get('timeline',[]))}[/yellow]"
+        )
+        if meta.get("targets"):
+            console.print(f"  [dim]{', '.join(meta['targets'])}[/dim]")
+        console.print()
+
+        action = _select(
+            "",
+            choices=[
+                questionary.Choice("  ▶  Open a target in this case", "open_target"),
+                questionary.Choice("  ＋  Add timeline event",         "timeline"),
+                questionary.Choice("  ＋  Assign targets",             "assign"),
+                questionary.Choice("  －  Remove targets",             "unassign"),
+                questionary.Choice("  ◈  Change status",              "status"),
+                questionary.Choice("  ◈  Edit summary",               "summary"),
+                questionary.Choice("  ◈  Edit notes",                 "notes"),
+                questionary.Choice("  ▶  View case file",             "view"),
+            ] + _back()
+        )
+
+        if action is None:
+            break
+
+        elif action == "open_target":
+            names = meta.get("targets", [])
+            if not names:
+                console.print("[dim]  No targets assigned yet.[/dim]")
+                continue
+            chosen = _select("Target:", choices=names + _back())
+            if chosen:
+                menu_target_detail(name_to_slug_map().get(chosen, slug(chosen)))
+
+        elif action == "timeline":
+            date = _ask("Date [dim](YYYY-MM-DD, q to cancel)[/dim]")
+            if not date:
+                continue
+            title = _ask("Event [dim](q to cancel)[/dim]")
+            if not title:
+                continue
+            detail = _ask("Detail [dim](optional)[/dim]")
+            target = ""
+            if meta.get("targets"):
+                target = _select("Related target:", choices=["(none)"] + meta["targets"]) or "(none)"
+                target = "" if target == "(none)" else target
+            source = _ask("Source", default="manual")
+            meta.setdefault("timeline", []).append({
+                "date": date, "title": title, "detail": detail,
+                "target": target, "source": source, "added": now(),
+            })
+            meta["timeline"].sort(key=lambda e: e.get("date", ""))
+            write_case_files(meta["name"], meta)
+            console.print("  [green]✓[/green] Event added")
+
+        elif action == "assign":
+            current   = set(meta.get("targets", []))
+            available = [n for n in list_target_names() if n not in current]
+            if not available:
+                console.print("[dim]  All targets already assigned.[/dim]")
+                continue
+            selected = _checkbox("Select targets (space to toggle, enter to confirm):", choices=available)
+            if selected:
+                meta.setdefault("targets", []).extend(selected)
+                write_case_files(meta["name"], meta)
+                console.print("  [green]✓[/green] Targets assigned")
+
+        elif action == "unassign":
+            if not meta.get("targets"):
+                console.print("[dim]  No targets assigned.[/dim]")
+                continue
+            selected = _checkbox("Remove which targets?", choices=meta["targets"])
+            if selected and _confirm(f"  Remove {len(selected)} target(s) from this case?", default=False):
+                meta["targets"] = [t for t in meta["targets"] if t not in selected]
+                write_case_files(meta["name"], meta)
+                console.print("  [green]✓[/green] Removed")
+
+        elif action == "status":
+            cur = meta.get("status")
+            new_status = _select("Status:", choices=CASE_STATUSES,
+                                 default=cur if cur in CASE_STATUSES else None)
+            if new_status and new_status != cur:
+                meta["status"] = new_status
+                write_case_files(meta["name"], meta)
+                console.print(f"  [green]✓[/green] Status → {new_status}")
+
+        elif action == "summary":
+            meta["summary"] = _keep("Summary [dim](Enter keeps, '-' clears)[/dim]", meta.get("summary", ""))
+            write_case_files(meta["name"], meta)
+            console.print("  [green]✓[/green] Summary saved")
+
+        elif action == "notes":
+            meta["notes"] = _keep("Notes [dim](Enter keeps, '-' clears)[/dim]", meta.get("notes", ""))
+            write_case_files(meta["name"], meta)
+            console.print("  [green]✓[/green] Notes saved")
+
+        elif action == "view":
+            idx = case_dir(meta["name"]) / "index.md"
+            if idx.exists():
+                console.print(f"\n[dim]{idx.read_text()}[/dim]")
+                _pause()
 
 # ── Relationships view ───────────────────────────────────────────────────────
 
@@ -821,176 +941,3 @@ def menu_dashboard():
         console.print(ct)
 
 
-# ── Run tools (from main menu) ───────────────────────────────────────────────
-
-def menu_run_tools():
-    targets = list_targets()
-    if not targets:
-        console.print("[yellow]  No targets yet.[/yellow]")
-        return
-
-    names  = list_target_names()
-    choice = _select("Select target:", choices=names + ["Back"])
-    if not choice or choice == "Back":
-        return
-
-    name_map    = {load_meta(t).get("name", t): t for t in targets}
-    target_slug = name_map.get(choice, choice)
-    meta        = load_meta(target_slug)
-    meta        = _menu_tools(target_slug, meta)
-
-
-# ── Cases ────────────────────────────────────────────────────────────────────
-
-def menu_cases():
-    from modules.cases import (
-        list_cases, list_case_names, load_case_meta,
-        write_case_files, case_name_to_slug_map
-    )
-    from modules.config import CASE_STATUSES
-    from modules.helpers import now
-
-    while True:
-        _section("Cases & Operations", "yellow")
-        cases      = list_cases()
-        case_count = f"[dim]({len(cases)})[/dim]"
-
-        choice = _select(
-            "",
-            choices=[
-                questionary.Choice(f"  ＋  New case    {case_count}", "new"),
-                questionary.Choice( "  ▶  Open case",                "open"),
-                questionary.Choice( "  ←  Back",                     "back"),
-            ]
-        )
-
-        if not choice or choice == "back": break
-        elif choice == "new":  _menu_new_case()
-        elif choice == "open": _menu_open_case()
-
-
-def _menu_new_case():
-    from modules.cases import write_case_files
-    from modules.config import CASE_STATUSES
-    from modules.helpers import now
-    from modules.meta import list_target_names
-
-    _section("New Case", C_SUCCESS)
-
-    name = _ask("[cyan]Case name[/cyan]")
-    if not name:
-        return
-
-    status   = _select("Status:", choices=CASE_STATUSES)
-    if not status:
-        return
-
-    summary  = _ask("Summary", default="")
-    tags_raw = _ask("Tags [dim](comma separated)[/dim]", default="")
-    tags     = [t.strip() for t in tags_raw.split(",") if t.strip()]
-    assigned = []
-
-    all_names = list_target_names()
-    if all_names and _confirm("Assign targets?", default=True):
-        selected = _checkbox("Select targets:", choices=all_names)
-        if selected:
-            assigned = selected
-
-    case_meta = {
-        "name": name, "status": status, "created": now(),
-        "summary": summary, "tags": tags,
-        "targets": assigned, "timeline": [], "notes": "",
-    }
-    write_case_files(name, case_meta)
-    console.print(f"\n  [green]✓[/green] Case [bold]{name}[/bold] created")
-
-
-def _menu_open_case():
-    from modules.cases import (
-        list_cases, list_case_names, load_case_meta,
-        write_case_files, case_name_to_slug_map
-    )
-    from modules.config import CASE_STATUSES
-    from modules.helpers import now, case_dir
-    from modules.meta import list_target_names
-
-    cases = list_cases()
-    if not cases:
-        console.print("[yellow]  No cases yet.[/yellow]")
-        return
-
-    names  = list_case_names()
-    choice = _select("Select case:", choices=names + ["Back"])
-    if not choice or choice == "Back":
-        return
-
-    slug_map  = case_name_to_slug_map()
-    case_slug = slug_map.get(choice, choice)
-    meta      = load_case_meta(case_slug)
-
-    while True:
-        _section(f"Case: {meta.get('name', case_slug)}", "yellow")
-
-        status_colour = {"active":"green","cold":"yellow","closed":"dim","pending":"cyan"}.get(
-            meta.get("status",""), "white")
-        console.print(
-            f"  Status  [{status_colour}]{meta.get('status','?').upper()}[/{status_colour}]  "
-            f"  Targets  [cyan]{len(meta.get('targets',[]))}[/cyan]  "
-            f"  Events  [yellow]{len(meta.get('timeline',[]))}[/yellow]"
-        )
-        console.print()
-
-        action = _select(
-            "",
-            choices=[
-                "  ＋  Add timeline event",
-                "  ＋  Assign target",
-                "  ◈  Change status",
-                "  ◈  Edit notes",
-                "  ▶  View case file",
-                "  ←  Back",
-            ]
-        )
-
-        if not action or "Back" in action:
-            break
-        elif "timeline" in action:
-            date   = _ask("Date [dim](YYYY-MM-DD)[/dim]")
-            title  = _ask("Event")
-            detail = _ask("Detail", default="")
-            target = _ask("Related target [dim](optional)[/dim]", default="")
-            source = _ask("Source", default="manual")
-            if date and title:
-                meta.setdefault("timeline",[]).append({
-                    "date":date,"title":title,"detail":detail,
-                    "target":target,"source":source,"added":now()
-                })
-                meta["timeline"].sort(key=lambda e: e.get("date",""))
-                write_case_files(meta["name"], meta)
-                console.print(f"  [green]✓[/green] Event added")
-        elif "Assign" in action:
-            all_names = list_target_names()
-            current   = set(meta.get("targets",[]))
-            available = [n for n in all_names if n not in current]
-            if not available:
-                console.print("[dim]  All targets already assigned.[/dim]")
-            else:
-                selected = _checkbox("Select targets:", choices=available)
-                if selected:
-                    meta.setdefault("targets",[]).extend(selected)
-                    write_case_files(meta["name"], meta)
-                    console.print(f"  [green]✓[/green] Targets assigned")
-        elif "status" in action:
-            new_status = _select("Status:", choices=CASE_STATUSES)
-            if new_status:
-                meta["status"] = new_status
-                write_case_files(meta["name"], meta)
-                console.print(f"  [green]✓[/green] Status → {new_status}")
-        elif "notes" in action:
-            meta["notes"] = _ask("Notes", default=meta.get("notes",""))
-            write_case_files(meta["name"], meta)
-            console.print(f"  [green]✓[/green] Notes saved")
-        elif "View" in action:
-            idx = case_dir(meta["name"]) / "index.md"
-            if idx.exists():
-                console.print(f"\n[dim]{idx.read_text()}[/dim]")
