@@ -169,8 +169,8 @@ def generate_global_canvas():
     their relationships to each other.
     """
     targets = list_targets()
-    if not targets:
-        return None
+    # No early return when there are no targets: we still write an empty
+    # canvas so deleted targets don't linger in the network graph.
 
     nodes = []
     edges = []
